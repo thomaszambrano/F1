@@ -1,0 +1,407 @@
+<title>Razonamiento del agente de boxes</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: una columna de lectura angosta; cada figura se sale a su propio carril con scroll horizontal. */
+  :root{
+    --bg:#F3F5F8; --panel:#FFFFFF; --chip:#E9EDF2;
+    --ink:#13171D; --ink2:#4B5563; --line:#CFD6DF; --mute:#8A94A3;
+    --accent:#0E7C86; --ok:#2C7A51; --warn:#9A5B00;
+    --soft:#D93A41; --medium:#CE9C00; --hard:#5E6875;
+    --sans:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+    --disp:'Archivo','Inter',-apple-system,sans-serif;
+    --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#0F1318; --panel:#171C23; --chip:#1F262F;
+      --ink:#E8ECF1; --ink2:#A4AFBD; --line:#2B333E; --mute:#78838F;
+      --accent:#45B8C2; --ok:#5CB684; --warn:#D79B3A;
+      --soft:#E8585E; --medium:#E0B534; --hard:#8A95A3;
+      color-scheme:dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0F1318; --panel:#171C23; --chip:#1F262F;
+    --ink:#E8ECF1; --ink2:#A4AFBD; --line:#2B333E; --mute:#78838F;
+    --accent:#45B8C2; --ok:#5CB684; --warn:#D79B3A;
+    --soft:#E8585E; --medium:#E0B534; --hard:#8A95A3;
+    color-scheme:dark;
+  }
+  body{
+    background:var(--bg); color:var(--ink); font-family:var(--sans); font-size:15px; line-height:1.6;
+    padding-left:max(16px,env(safe-area-inset-left,0px));
+    padding-right:max(16px,env(safe-area-inset-right,0px));
+    padding-block:32px 56px;
+  }
+  main{max-width:1000px;margin:0 auto;display:flex;flex-direction:column;gap:34px}
+  .lede{max-width:66ch;display:flex;flex-direction:column;gap:12px}
+  h1{font-family:var(--disp);font-weight:700;font-size:clamp(1.6rem,4.4vw,2.3rem);line-height:1.12;letter-spacing:-.02em;margin:0;text-wrap:balance}
+  h2{font-family:var(--disp);font-weight:600;font-size:1.08rem;letter-spacing:-.01em;margin:0 0 6px;text-wrap:balance}
+  p{margin:0}
+  .sub{color:var(--ink2);font-size:1.02rem}
+  code{font-family:var(--mono);font-size:.88em;background:var(--chip);padding:1px 5px;border-radius:4px}
+  /* tira de métricas de la corrida */
+  .tira{display:flex;flex-wrap:wrap;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .tira div{flex:1 1 112px;min-width:0;background:var(--panel);padding:10px 12px}
+  .tira dt{font-family:var(--mono);font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--mute);margin:0}
+  .tira dd{margin:2px 0 0;font-family:var(--disp);font-weight:600;font-size:1.02rem;font-variant-numeric:tabular-nums}
+  section{display:flex;flex-direction:column;gap:12px}
+  section>p{max-width:66ch}
+  figure{margin:0;display:flex;flex-direction:column;gap:10px}
+  .carril{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+  figcaption{color:var(--ink2);font-size:13.5px;max-width:72ch}
+  figcaption b{color:var(--ink);font-weight:600}
+  /* diagramas */
+  .dg{display:block;height:auto}
+  .dg .box{fill:var(--panel);stroke:var(--line);stroke-width:1.25}
+  .dg .tool{fill:var(--panel);stroke:var(--accent);stroke-width:1.6}
+  .dg .pill{fill:var(--chip);stroke:var(--line);stroke-width:1}
+  .dg .infer{fill:var(--chip);stroke:var(--ink2);stroke-width:1.25}
+  .dg .dec{fill:var(--panel);stroke:var(--warn);stroke-width:1.6}
+  .dg .off{fill:var(--bg);stroke:var(--mute);stroke-width:1;stroke-dasharray:4 4}
+  .dg .lbl{font-family:var(--disp);font-weight:600;font-size:12.5px;fill:var(--ink)}
+  .dg .mn{font-family:var(--mono);font-size:10.5px;fill:var(--ink2)}
+  .dg .mn.q{fill:var(--mute)}
+  .dg .ed{font-family:var(--mono);font-size:10.5px;fill:var(--ink2)}
+  .dg .ed.a{fill:var(--accent)}
+  .dg line,.dg path.fl{fill:none;stroke:var(--ink2);stroke-width:1.2}
+  .dg .acc{stroke:var(--accent)}
+  .dg .dim{stroke:var(--mute);stroke-dasharray:4 3}
+  .dg .ah{fill:var(--ink2)}
+  .dg .ah-a{fill:var(--accent)}
+  .dg .ah-m{fill:var(--mute)}
+  .dg .okc{fill:var(--ok)}
+  .dg text{font-variant-numeric:tabular-nums}
+  /* leyenda */
+  .leyenda{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+  .leyenda li{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+  .leyenda span{font-size:13px;color:var(--ink2);min-width:0}
+  .leyenda b{color:var(--ink);font-weight:600}
+  .criterio{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:9px;max-width:72ch}
+  .criterio li{display:flex;gap:10px;font-size:14px;color:var(--ink2)}
+  .criterio li b{color:var(--ink);font-weight:600}
+  .criterio li::before{content:"";flex:0 0 3px;background:var(--accent);border-radius:2px;align-self:stretch}
+  .pie{color:var(--mute);font-size:12.5px;font-family:var(--mono);max-width:72ch}
+  @media (prefers-reduced-motion:no-preference){.carril{scroll-behavior:smooth}}
+</style>
+
+<main>
+  <header class="lede">
+    <h1>Razonamiento del agente de boxes</h1>
+    <p class="sub">La corrida real sobre Imola 2024 (<code>session_key=9515</code>): ocho llamadas de herramienta, dos decisiones de criterio y un informe, dibujadas tal como quedaron en la traza.</p>
+    <dl class="tira">
+      <div><dt>turnos</dt><dd>9</dd></div>
+      <div><dt>herramientas</dt><dd>8 llamadas</dd></div>
+      <div><dt>duración</dt><dd>192 s</dd></div>
+      <div><dt>costo</dt><dd>US$0,674</dd></div>
+      <div><dt>reintentos</dt><dd>0</dd></div>
+      <div><dt>entregables</dt><dd>4 archivos</dd></div>
+    </dl>
+  </header>
+
+  <section>
+    <h2>Quién decide y quién calcula</h2>
+    <p>El agente no tiene Bash: sus únicas herramientas integradas son leer, escribir y editar archivos. Todo el cómputo pesado —la unión de cinco endpoints, la cascada de exclusiones y las regresiones— pasa adentro del servidor MCP, y al agente le vuelve un resumen compacto más la ruta de un CSV. Lo que queda de su lado es el criterio: qué sesión, qué umbral de limpieza, qué compuesto se puede concluir y qué no.</p>
+  </section>
+
+  <section>
+    <h2>Ruta de la corrida</h2>
+    <figure>
+      <div class="carril">
+        <svg class="dg" width="900" viewBox="0 0 900 1140" role="img" aria-label="Grafo de la corrida: la misión lleva a buscar_sesiones, que fija session_key 9515; tres sondeos a laps, stints y pit revelan que el compuesto no está en laps; dos corridas de tabla_vueltas con umbral 1,07 y 1,10 llevan a una decisión que descarta el umbral laxo; degradacion_por_compuesto abre una puerta de conclusión por compuesto que aprueba MEDIUM, aprueba HARD con cautela y descarta SOFT; termina escribiendo el informe y la respuesta final.">
+          <defs>
+            <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,1 L9,5 L0,9 z"/></marker>
+            <marker id="a1a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-a" d="M0,1 L9,5 L0,9 z"/></marker>
+            <marker id="a1m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-m" d="M0,1 L9,5 L0,9 z"/></marker>
+          </defs>
+
+          <rect class="box" x="300" y="20" width="300" height="56" rx="7"/>
+          <text class="lbl" x="450" y="43" text-anchor="middle">mision_plantilla.md</text>
+          <text class="mn" x="450" y="62" text-anchor="middle">carrera · pasos · reglas de no-conclusión</text>
+          <line x1="450" y1="76" x2="450" y2="108" marker-end="url(#a1)"/>
+          <text class="ed" x="458" y="97">objetivo</text>
+
+          <rect class="tool" x="300" y="112" width="300" height="56" rx="7"/>
+          <text class="lbl" x="450" y="135" text-anchor="middle">buscar_sesiones</text>
+          <text class="mn" x="450" y="154" text-anchor="middle">year=2024 · Imola · tipo=Race</text>
+          <line x1="450" y1="168" x2="450" y2="200" marker-end="url(#a1)"/>
+          <text class="ed" x="458" y="189">1 coincidencia</text>
+
+          <rect class="pill" x="320" y="204" width="260" height="40" rx="20"/>
+          <text class="mn" x="450" y="228" text-anchor="middle">session_key = 9515 · 19-05-2024</text>
+          <text class="ed" x="592" y="229">3 sondeos, 1 piloto</text>
+
+          <path class="fl" d="M450,244 C450,268 140,262 140,284" marker-end="url(#a1)"/>
+          <line x1="450" y1="244" x2="450" y2="284" marker-end="url(#a1)"/>
+          <path class="fl" d="M450,244 C450,268 760,262 760,284" marker-end="url(#a1)"/>
+
+          <rect class="tool" x="40" y="286" width="200" height="62" rx="7"/>
+          <text class="lbl" x="140" y="308" text-anchor="middle">laps</text>
+          <text class="mn" x="140" y="326" text-anchor="middle">consultar_openf1</text>
+          <text class="mn q" x="140" y="342" text-anchor="middle">lap_number ≤ 3</text>
+
+          <rect class="tool" x="350" y="286" width="200" height="62" rx="7"/>
+          <text class="lbl" x="450" y="308" text-anchor="middle">stints</text>
+          <text class="mn" x="450" y="326" text-anchor="middle">consultar_openf1</text>
+          <text class="mn q" x="450" y="342" text-anchor="middle">compuesto + edad</text>
+
+          <rect class="tool" x="660" y="286" width="200" height="62" rx="7"/>
+          <text class="lbl" x="760" y="308" text-anchor="middle">pit</text>
+          <text class="mn" x="760" y="326" text-anchor="middle">consultar_openf1</text>
+          <text class="mn q" x="760" y="342" text-anchor="middle">lane_duration</text>
+
+          <path class="fl" d="M140,348 C140,374 440,368 448,388" marker-end="url(#a1)"/>
+          <line x1="450" y1="348" x2="450" y2="388" marker-end="url(#a1)"/>
+          <path class="fl" d="M760,348 C760,374 462,368 454,388" marker-end="url(#a1)"/>
+
+          <rect class="infer" x="170" y="392" width="560" height="66" rx="7"/>
+          <text class="lbl" x="450" y="418" text-anchor="middle">laps no trae compuesto → hay que unirlo con stints</text>
+          <text class="mn" x="450" y="439" text-anchor="middle">la parada está en pit.lane_duration · stop_duration viene nulo</text>
+
+          <path class="fl acc" d="M450,458 C450,484 240,478 240,496" marker-end="url(#a1a)"/>
+          <path class="fl acc" d="M450,458 C450,484 660,478 660,496" marker-end="url(#a1a)"/>
+
+          <rect class="tool" x="90" y="500" width="300" height="62" rx="7"/>
+          <text class="lbl" x="240" y="522" text-anchor="middle">tabla_vueltas</text>
+          <text class="mn" x="240" y="540" text-anchor="middle">umbral_ritmo = 1,07</text>
+          <text class="mn q" x="240" y="556" text-anchor="middle">1.142 vueltas limpias</text>
+
+          <rect class="tool" x="510" y="500" width="300" height="62" rx="7"/>
+          <text class="lbl" x="660" y="522" text-anchor="middle">tabla_vueltas</text>
+          <text class="mn" x="660" y="540" text-anchor="middle">umbral_ritmo = 1,10</text>
+          <text class="mn q" x="660" y="556" text-anchor="middle">1.144 vueltas limpias</text>
+
+          <path class="fl" d="M240,562 C240,592 358,598 372,614" marker-end="url(#a1)"/>
+          <path class="fl" d="M660,562 C660,592 542,598 528,614" marker-end="url(#a1)"/>
+
+          <polygon class="dec" points="450,598 620,642 450,686 280,642"/>
+          <text class="lbl" x="450" y="638" text-anchor="middle">Δ = 2 vueltas · 0,16 %</text>
+          <text class="mn" x="450" y="657" text-anchor="middle">aflojar no paga</text>
+
+          <line x1="620" y1="642" x2="696" y2="642" marker-end="url(#a1m)"/>
+          <text class="ed" x="628" y="633">descartado</text>
+          <rect class="off" x="700" y="612" width="190" height="60" rx="7"/>
+          <text class="lbl" x="795" y="636" text-anchor="middle">CSV del 1,10</text>
+          <text class="mn q" x="795" y="655" text-anchor="middle">queda para rehacer la cuenta</text>
+
+          <line x1="450" y1="686" x2="450" y2="718" marker-end="url(#a1a)" class="acc"/>
+          <text class="ed a" x="458" y="707">umbral 1,07</text>
+
+          <rect class="tool" x="270" y="720" width="360" height="62" rx="7"/>
+          <text class="lbl" x="450" y="744" text-anchor="middle">degradacion_por_compuesto</text>
+          <text class="mn" x="450" y="763" text-anchor="middle">umbral=1,07 · min_vueltas=5</text>
+
+          <path class="fl" d="M450,782 C450,810 150,804 150,834" marker-end="url(#a1)"/>
+          <line x1="450" y1="782" x2="450" y2="834" marker-end="url(#a1)"/>
+          <path class="fl" d="M450,782 C450,810 750,804 750,834" marker-end="url(#a1)"/>
+          <text class="ed" x="468" y="806">puerta de conclusión</text>
+
+          <rect class="box" x="25" y="838" width="250" height="78" rx="7"/>
+          <rect x="37" y="852" width="5" height="50" rx="2.5" fill="var(--medium)"/>
+          <text class="lbl" x="158" y="864" text-anchor="middle">MEDIUM · concluyente</text>
+          <text class="mn" x="158" y="883" text-anchor="middle">451 vueltas · 20 pilotos</text>
+          <text class="mn q" x="158" y="900" text-anchor="middle">0,057 s/vuelta ajustada</text>
+
+          <rect class="box" x="325" y="838" width="250" height="78" rx="7"/>
+          <rect x="337" y="852" width="5" height="50" rx="2.5" fill="var(--hard)"/>
+          <text class="lbl" x="458" y="864" text-anchor="middle">HARD · con cautela</text>
+          <text class="mn" x="458" y="883" text-anchor="middle">680 vueltas · 19 pilotos</text>
+          <text class="mn q" x="458" y="900" text-anchor="middle">0,078 ajustada · 0,009 cruda</text>
+
+          <rect class="off" x="625" y="838" width="250" height="78" rx="7"/>
+          <rect x="637" y="852" width="5" height="50" rx="2.5" fill="var(--soft)"/>
+          <text class="lbl" x="758" y="864" text-anchor="middle">SOFT · no concluyente</text>
+          <text class="mn" x="758" y="883" text-anchor="middle">11 vueltas · 2 pilotos</text>
+          <text class="mn q" x="758" y="900" text-anchor="middle">regla: &lt;20 vueltas o &lt;3 pilotos</text>
+
+          <path class="fl" d="M150,916 C150,944 440,938 448,960" marker-end="url(#a1)"/>
+          <line x1="458" y1="916" x2="452" y2="960" marker-end="url(#a1)"/>
+          <path class="fl dim" d="M750,916 C750,944 462,938 456,960" marker-end="url(#a1m)"/>
+
+          <rect class="box" x="250" y="964" width="400" height="58" rx="7"/>
+          <text class="lbl" x="450" y="988" text-anchor="middle">Write · f1_imola_2024_auditoria.md</text>
+          <text class="mn" x="450" y="1007" text-anchor="middle">11 secciones · 19,2 KB</text>
+          <line x1="450" y1="1022" x2="450" y2="1054" marker-end="url(#a1)"/>
+          <text class="ed" x="458" y="1043">entrega</text>
+
+          <rect class="box" x="230" y="1056" width="440" height="58" rx="7"/>
+          <text class="lbl" x="450" y="1080" text-anchor="middle">respuesta final</text>
+          <text class="mn" x="450" y="1099" text-anchor="middle">cifras · archivos · lo que no se puede afirmar</text>
+        </svg>
+      </div>
+      <figcaption><b>Las dos aristas que importan no son llamadas, son descartes.</b> El sondeo con un solo piloto le dice que el compuesto no vive en <code>laps</code>, y eso define el resto del plan. Más abajo, correr <code>tabla_vueltas</code> dos veces convierte la elección de umbral en una comparación medida —0,16 % de datos de diferencia— en lugar de una preferencia; el CSV descartado igual queda en disco. La arista punteada del SOFT es la regla de no-conclusión actuando: 11 vueltas de dos pilotos entran al informe como “sin recomendación”.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>Lo que pasa adentro de <code>tabla_vueltas</code></h2>
+    <p>Esta es la parte que el agente nunca ve en crudo. Una llamada son cinco peticiones a OpenF1, una unión por rango de vueltas y siete reglas de exclusión en orden de prioridad; lo que vuelve son conteos, advertencias y la ruta del CSV.</p>
+    <figure>
+      <div class="carril">
+        <svg class="dg" width="960" viewBox="0 0 960 590" role="img" aria-label="Flujo interno de tabla_vueltas: laps, stints, pit, race_control y drivers se unen dentro del servidor MCP; de ahí salen los campos derivados edad del neumático, vueltas restantes y la marca de vuelta limpia; de 1.239 vueltas se descuentan 53 de entrada y salida de boxes, 20 neutralizadas, 19 de la vuelta 1, 3 de ritmo atípico y 2 sin tiempo, quedando 1.142 vueltas limpias, el 92,2 por ciento.">
+          <defs>
+            <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,1 L9,5 L0,9 z"/></marker>
+            <marker id="a2m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-m" d="M0,1 L9,5 L0,9 z"/></marker>
+            <marker id="a2o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="okc" d="M0,1 L9,5 L0,9 z"/></marker>
+          </defs>
+
+          <rect class="pill" x="24" y="20" width="168" height="52" rx="7"/>
+          <text class="lbl" x="108" y="43" text-anchor="middle">laps</text>
+          <text class="mn" x="108" y="61" text-anchor="middle">1.239 filas</text>
+          <rect class="pill" x="210" y="20" width="168" height="52" rx="7"/>
+          <text class="lbl" x="294" y="43" text-anchor="middle">stints</text>
+          <text class="mn" x="294" y="61" text-anchor="middle">compuesto · edad</text>
+          <rect class="pill" x="396" y="20" width="168" height="52" rx="7"/>
+          <text class="lbl" x="480" y="43" text-anchor="middle">pit</text>
+          <text class="mn" x="480" y="61" text-anchor="middle">lane_duration</text>
+          <rect class="pill" x="582" y="20" width="168" height="52" rx="7"/>
+          <text class="lbl" x="666" y="43" text-anchor="middle">race_control</text>
+          <text class="mn" x="666" y="61" text-anchor="middle">SC · VSC · banderas</text>
+          <rect class="pill" x="768" y="20" width="168" height="52" rx="7"/>
+          <text class="lbl" x="852" y="43" text-anchor="middle">drivers</text>
+          <text class="mn" x="852" y="61" text-anchor="middle">nombre · equipo</text>
+
+          <line x1="108" y1="72" x2="108" y2="108" marker-end="url(#a2)"/>
+          <line x1="294" y1="72" x2="294" y2="108" marker-end="url(#a2)"/>
+          <line x1="480" y1="72" x2="480" y2="108" marker-end="url(#a2)"/>
+          <line x1="666" y1="72" x2="666" y2="108" marker-end="url(#a2)"/>
+          <line x1="852" y1="72" x2="852" y2="108" marker-end="url(#a2)"/>
+
+          <rect class="tool" x="24" y="112" width="912" height="58" rx="7"/>
+          <text class="lbl" x="480" y="136" text-anchor="middle">unión y limpieza dentro de la herramienta (servidor MCP, en el mismo proceso)</text>
+          <text class="mn" x="480" y="156" text-anchor="middle">stints se pega por rango de vueltas: lap_start ≤ n ≤ lap_end · las columnas segments_* se descartan</text>
+
+          <line x1="164" y1="170" x2="164" y2="204" marker-end="url(#a2)"/>
+          <line x1="480" y1="170" x2="480" y2="204" marker-end="url(#a2)"/>
+          <line x1="796" y1="170" x2="796" y2="204" marker-end="url(#a2)"/>
+
+          <rect class="box" x="24" y="208" width="280" height="58" rx="7"/>
+          <text class="lbl" x="164" y="232" text-anchor="middle">edad_neumatico</text>
+          <text class="mn" x="164" y="251" text-anchor="middle">tyre_age_at_start + (n − lap_start)</text>
+          <rect class="box" x="340" y="208" width="280" height="58" rx="7"/>
+          <text class="lbl" x="480" y="232" text-anchor="middle">vueltas_restantes</text>
+          <text class="mn" x="480" y="251" text-anchor="middle">última vuelta − lap_number</text>
+          <rect class="box" x="656" y="208" width="280" height="58" rx="7"/>
+          <text class="lbl" x="796" y="232" text-anchor="middle">limpia + motivo_exclusion</text>
+          <text class="mn" x="796" y="251" text-anchor="middle">7 reglas, en orden de prioridad</text>
+
+          <path class="fl" d="M164,266 C164,286 470,280 476,296" marker-end="url(#a2)"/>
+          <line x1="480" y1="266" x2="480" y2="296" marker-end="url(#a2)"/>
+          <path class="fl" d="M796,266 C796,286 490,280 484,296" marker-end="url(#a2)"/>
+
+          <rect class="pill" x="370" y="300" width="220" height="44" rx="7"/>
+          <text class="lbl" x="480" y="328" text-anchor="middle">1.239 vueltas de carrera</text>
+
+          <line x1="480" y1="344" x2="480" y2="504"/>
+          <line x1="480" y1="364" x2="556" y2="364" marker-end="url(#a2m)" class="dim"/>
+          <text class="ed" x="566" y="368">− 53 entradas y salidas de boxes</text>
+          <line x1="480" y1="392" x2="556" y2="392" marker-end="url(#a2m)" class="dim"/>
+          <text class="ed" x="566" y="396">− 20 neutralizadas (SC, vueltas 1-2)</text>
+          <line x1="480" y1="420" x2="556" y2="420" marker-end="url(#a2m)" class="dim"/>
+          <text class="ed" x="566" y="424">− 19 vuelta 1 (arrancada)</text>
+          <line x1="480" y1="448" x2="556" y2="448" marker-end="url(#a2m)" class="dim"/>
+          <text class="ed" x="566" y="452">− 3 ritmo atípico (&gt; 1,07 × su mejor)</text>
+          <line x1="480" y1="476" x2="556" y2="476" marker-end="url(#a2m)" class="dim"/>
+          <text class="ed" x="566" y="480">− 2 sin lap_duration</text>
+          <line x1="480" y1="500" x2="480" y2="508" marker-end="url(#a2o)" class="okc" stroke="var(--ok)"/>
+
+          <rect class="box" x="330" y="512" width="300" height="56" rx="7" stroke="var(--ok)"/>
+          <text class="lbl" x="480" y="536" text-anchor="middle">1.142 vueltas limpias · 92,2 %</text>
+          <text class="mn" x="480" y="555" text-anchor="middle">las excluidas van al mismo CSV, con su motivo</text>
+        </svg>
+      </div>
+      <figcaption><b>Lo que más excluye no es el ruido de pista: son las paradas.</b> Entradas y salidas de boxes se llevan 53 vueltas, cuatro veces más que el filtro de ritmo atípico, que apenas tumba 3. Por eso las excluidas se escriben igual en el CSV con su <code>motivo_exclusion</code>: la auditoría se puede rehacer sin volver a llamar la API.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>Por qué el duro parecía plano</h2>
+    <p>El hallazgo del informe sale de una sola propiedad de los datos: en una carrera de una parada, el neumático envejece exactamente mientras el carro se aligera. Las dos cosas empujan el tiempo de vuelta en sentidos opuestos.</p>
+    <figure>
+      <div class="carril">
+        <svg class="dg" width="820" viewBox="0 0 820 350" role="img" aria-label="La edad del neumático suma 0,078 segundos por vuelta al tiempo de vuelta y las vueltas restantes de combustible suman 0,064; una regresión con una sola variable mide la resta, 0,009 segundos por vuelta, y el duro parece plano, mientras que la regresión con las dos variables recupera los 0,078 reales.">
+          <defs>
+            <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,1 L9,5 L0,9 z"/></marker>
+            <marker id="a3a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-a" d="M0,1 L9,5 L0,9 z"/></marker>
+            <marker id="a3m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-m" d="M0,1 L9,5 L0,9 z"/></marker>
+          </defs>
+
+          <rect class="box" x="30" y="30" width="250" height="56" rx="7"/>
+          <text class="lbl" x="155" y="53" text-anchor="middle">edad_neumatico ↑</text>
+          <text class="mn" x="155" y="72" text-anchor="middle">crece dentro del stint</text>
+
+          <rect class="box" x="30" y="150" width="250" height="56" rx="7"/>
+          <text class="lbl" x="155" y="173" text-anchor="middle">vueltas_restantes ↓</text>
+          <text class="mn" x="155" y="192" text-anchor="middle">proxy del combustible</text>
+
+          <path class="fl acc" d="M280,58 C400,58 420,104 512,110" marker-end="url(#a3a)"/>
+          <text class="ed a" x="300" y="48">+0,078 s por vuelta de edad</text>
+          <path class="fl" d="M280,178 C400,178 420,132 512,126" marker-end="url(#a3)"/>
+          <text class="ed" x="300" y="198">+0,064 s por vuelta de combustible</text>
+
+          <rect class="box" x="516" y="88" width="274" height="60" rx="7"/>
+          <text class="lbl" x="653" y="112" text-anchor="middle">lap_duration</text>
+          <text class="mn" x="653" y="131" text-anchor="middle">lo único que sí se mide</text>
+
+          <path class="fl dim" d="M600,148 C560,196 232,200 216,244" marker-end="url(#a3m)"/>
+          <text class="ed" x="318" y="206">sin vueltas_restantes</text>
+          <path class="fl acc" d="M706,148 C742,192 612,204 606,244" marker-end="url(#a3a)"/>
+          <text class="ed a" x="700" y="214">con vueltas_restantes</text>
+
+          <rect class="off" x="30" y="248" width="370" height="80" rx="7"/>
+          <text class="lbl" x="215" y="274" text-anchor="middle">regresión con 1 variable</text>
+          <text class="mn" x="215" y="293" text-anchor="middle">0,078 − 0,064 = 0,009 s/vuelta</text>
+          <text class="mn q" x="215" y="311" text-anchor="middle">el duro parece eterno</text>
+
+          <rect class="tool" x="420" y="248" width="370" height="80" rx="7"/>
+          <text class="lbl" x="605" y="274" text-anchor="middle">regresión con 2 variables</text>
+          <text class="mn" x="605" y="293" text-anchor="middle">edad + combustible → 0,078 s/vuelta</text>
+          <text class="mn q" x="605" y="311" text-anchor="middle">el desgaste que usa el estratega</text>
+        </svg>
+      </div>
+      <figcaption><b>La herramienta entrega las dos pendientes juntas, a propósito.</b> Si solo devolviera la cruda, el informe habría dicho que el duro de Imola no se degrada. Con las dos, el agente puede explicar la diferencia y marcar la cautela: en esta carrera casi todos montaron el duro en el último stint, así que edad y combustible caminaron siempre de la mano y una sola carrera no las separa con confianza.</figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <h2>Dónde quedó el criterio</h2>
+    <ul class="criterio">
+      <li><span><b>El umbral es un parámetro, no una constante.</b> <code>umbral_ritmo</code> viaja en la llamada, así que la decisión de limpieza queda en la traza y se puede auditar y rehacer.</span></li>
+      <li><span><b>La puerta de conclusión está en la herramienta.</b> Devuelve <code>concluyente: false</code> con menos de 20 vueltas o menos de 3 pilotos, y el agente la respeta en el informe: SOFT se queda sin recomendación.</span></li>
+      <li><span><b>Nada que el agente afirme sale de su cabeza.</b> Las 8 cifras del resumen vienen de las 8 llamadas; <code>stop_duration</code> nulo y <code>lap_duration</code> vacío en 2 vueltas entraron al informe como advertencias de la herramienta.</span></li>
+      <li><span><b>Lo medido es pérdida de ritmo, no desgaste físico.</b> El desgaste real no es público y la misión lo prohíbe explícitamente como conclusión.</span></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Cómo leer los dibujos</h2>
+    <ul class="leyenda">
+      <li>
+        <svg class="dg" width="46" height="26" viewBox="0 0 46 26" aria-hidden="true"><rect class="tool" x="2" y="4" width="42" height="18" rx="5"/></svg>
+        <span><b>Borde turquesa:</b> llamada a una herramienta MCP</span>
+      </li>
+      <li>
+        <svg class="dg" width="46" height="26" viewBox="0 0 46 26" aria-hidden="true"><rect class="pill" x="2" y="5" width="42" height="16" rx="8"/></svg>
+        <span><b>Píldora:</b> dato que vuelve de la API</span>
+      </li>
+      <li>
+        <svg class="dg" width="46" height="26" viewBox="0 0 46 26" aria-hidden="true"><rect class="infer" x="2" y="4" width="42" height="18" rx="4"/></svg>
+        <span><b>Bloque gris:</b> lo que el agente concluye de la forma de los datos</span>
+      </li>
+      <li>
+        <svg class="dg" width="46" height="26" viewBox="0 0 46 26" aria-hidden="true"><polygon class="dec" points="23,3 43,13 23,23 3,13"/></svg>
+        <span><b>Rombo ámbar:</b> decisión de criterio comparada con datos</span>
+      </li>
+      <li>
+        <svg class="dg" width="46" height="26" viewBox="0 0 46 26" aria-hidden="true"><rect class="off" x="2" y="4" width="42" height="18" rx="4"/></svg>
+        <span><b>Punteado:</b> camino descartado que igual queda en disco</span>
+      </li>
+      <li>
+        <svg class="dg" width="46" height="26" viewBox="0 0 46 26" aria-hidden="true"><line x1="3" y1="13" x2="38" y2="13" marker-end="url(#a1)"/></svg>
+        <span><b>Arista con etiqueta:</b> qué se pasa o se decide, no “se relaciona con”</span>
+      </li>
+    </ul>
+    <p class="pie">En esta corrida ninguna herramienta devolvió is_error, así que el ciclo de corrección y reintento (hasta 3 intentos, definido en el system prompt) no aparece en el grafo: no se activó.</p>
+  </section>
+</main>

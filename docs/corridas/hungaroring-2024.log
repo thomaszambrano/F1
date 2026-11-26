@@ -1,0 +1,77 @@
+
+=== Muro de boxes: vueltas limpias y línea base de degradación ===
+El agente va a trabajar solo. Verás cada herramienta que usa.
+
+
+[Claude] I'll start locating the session.
+
+  -> buscar_sesiones  {"year": 2024, "pais": "Hungary", "tipo": "Race"}
+
+[Claude] Sesión confirmada: `session_key=9566`, Hungaroring (Budapest), 2024-07-21. Ahora reviso la forma de los datos con un solo piloto.
+
+  -> consultar_openf1  {"endpoint": "laps", "filtros": "session_key=9566&driver_number=1&lap_number<=3", "limit": 3}
+
+  -> consultar_openf1  {"endpoint": "stints", "filtros": "session_key=9566&driver_number=1", "limit": 10}
+
+[Claude] Confirmado: `laps` no tiene columna `compound`. Ahora las paradas y la verificación de `lap_duration` vacío.
+
+  -> consultar_openf1  {"endpoint": "pit", "filtros": "session_key=9566&driver_number=1", "limit": 10}
+
+  -> consultar_openf1  {"endpoint": "laps", "filtros": "session_key=9566&driver_number=1&lap_number>=20&lap_number<=23", "limit": 4}
+
+[Claude] Paradas confirmadas (nótese `stop_duration` vacío pero `lane_duration` poblado). Ahora construyo la tabla de vueltas limpias.
+
+  -> tabla_vueltas  {"session_key": 9566, "umbral_ritmo": 1.07, "nombre_archivo": "f1_hungaroring_2024_vueltas_107"}
+
+[Claude] Ahora la versión con umbral 1.10 para comparar.
+
+  -> tabla_vueltas  {"session_key": 9566, "umbral_ritmo": 1.1, "nombre_archivo": "f1_hungaroring_2024_vueltas_110"}
+
+[Claude] +15 vueltas con 1.10. Ahora la línea base de degradación con ambos umbrales para ver si la cifra se mueve.
+
+  -> degradacion_por_compuesto  {"session_key": 9566, "umbral_ritmo": 1.07, "min_vueltas": 5, "nombre_archivo": "f1_hungaroring_2024_degradacion_107"}
+
+  -> degradacion_por_compuesto  {"session_key": 9566, "umbral_ritmo": 1.1, "min_vueltas": 5, "nombre_archivo": "f1_hungaroring_2024_degradacion_110"}
+
+[Claude] Tengo todo. Las dos corridas dan prácticamente la misma pendiente, así que escribo el informe.
+
+  -> Write  /Users/thomasosorio/Documents/wkshp/claudskd_workshop/salidas/f1_hungaroring_2024_auditoria.md
+
+[Claude] Listo. Informe y CSV entregados.
+
+## Lo que encontré
+
+**Vueltas utilizables:** de 1.356 vueltas registradas, **1.204 (88,8 %)** sirven para medir degradación. Los 20 pilotos aportan vueltas limpias, no llovió y solo hubo 2 vueltas neutralizadas (63 y 64). El motivo que más vueltas quita es el par entrada + salida de boxes: 80 vueltas, inevitable con 40 paradas.
+
+**La línea base (la cifra que el modelo debe superar):** **0,078 s por vuelta de envejecimiento en HARD y 0,076 en MEDIUM**, ya descontado el combustible. **SOFT queda no concluyente**: 34 vueltas, 3 pilotos y pendiente negativa (−0,139), físicamente imposible.
+
+**El hallazgo clave, y es contraintuitivo:** sin ajustar por combustible, el MEDIUM da **−0,002 s/vuelta**, como si el neumático no se gastara. No es cierto: medimos que el carro gana 0,044-0,055 s por vuelta solo por quemar gasolina, casi lo mismo que pierde por desgaste. Los dos efectos se cancelan en el cronómetro. Por eso la cifra válida es la pendiente agrupada, no la mediana por piloto.
+
+**Para el estratega:** con 21,8 s de mediana en pit lane, habría que rodar **≈24 vueltas de más** con la goma vieja para que la pérdida acumulada pague la parada. Los stints duraron 20-28 vueltas, o sea que **la degradación casi nunca justificó parar** en Hungaroring 2024: las paradas se explican por la regla de los dos compuestos, el tráfico y la pista libre. Un simulador que mire solo degradación va a decir "no pare nunca".
+
+**Umbral:** me quedé con **107 %**. El 110 % solo suma 15 vueltas (+1,1 pp) y mueve la pendiente 0,002 s; en un circuito donde no se adelanta, esas vueltas 7-10 % más lentas son tráfico, no neumático. Además a 110 % el filtro deja de filtrar (pasa de descartar 16 vueltas a 1).
+
+**Dos cosas confirmadas:** `laps` no trae el compuesto (sale de cruzar con `stints`) y `lap_duration` sí viene vacío (2 casos). Bonus: `stop_duration` en `pit` viene **nulo** en toda esta carrera — hay que usar `lane_duration`.
+
+**A revisar:** un piloto con −0,25 s/vuelta en MEDIUM; casi seguro empezó el stint en tráfico y salió a pista libre. No es degradación.
+
+## Archivos creados
+
+| Archivo | Qué es |
+|---|---|
+| `salidas/f1_hungaroring_2024_auditoria.md` | Informe: cobertura, degradación, cuenta de la parada, reglas de limpieza y 3 riesgos |
+| `salidas/f1_hungaroring_2024_vueltas_107.csv` | Tabla principal: 1.356 vueltas con compuesto, edad y motivo de exclusión |
+| `salidas/f1_hungaroring_2024_vueltas_110.csv` | Misma tabla con umbral 110 %, para auditar la comparación |
+| `salidas/f1_hungaroring_2024_degradacion_107.csv` | Pendientes por piloto y compuesto (umbral elegido) |
+| `salidas/f1_hungaroring_2024_degradacion_110.csv` | Pendientes por piloto y compuesto (umbral 110 %) |
+
+Dos recordatorios que dejé escritos en el informe: esto es **pérdida de ritmo por edad del neumático, no desgaste físico** (el desgaste real no es público), y la **validación va por carreras completas** — si se parten las vueltas al azar, la vuelta 14 y la 15 del mismo stint caen en train y test, y la métrica sale bonita y falsa.
+
+=== Fin: success | 11 turnos | 241 s | costo aprox. US$0.793 ===
+
+Archivos entregados:
+  - salidas/f1_hungaroring_2024_auditoria.md  (21.7 KB)
+  - salidas/f1_hungaroring_2024_degradacion_107.csv  (1.7 KB)
+  - salidas/f1_hungaroring_2024_degradacion_110.csv  (1.8 KB)
+  - salidas/f1_hungaroring_2024_vueltas_107.csv  (122.4 KB)
+  - salidas/f1_hungaroring_2024_vueltas_110.csv  (122.2 KB)
