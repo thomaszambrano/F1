@@ -51,10 +51,13 @@ degradacion_por_compuesto(session_key, umbral_ritmo?, min_vueltas?, nombre_archi
 - `tabla_vueltas` hace 5 peticiones (sessions, laps, stints, pit, race_control, drivers), une
   todo, deriva `edad_neumatico` y `vueltas_restantes`, aplica 7 reglas de exclusión y escribe
   un CSV de 18 columnas donde **las vueltas excluidas también van, con su `motivo_exclusion`**.
-- `degradacion_por_compuesto` devuelve, por compuesto: pendiente por piloto + mediana entre
-  pilotos (robusta a que un piloto sea más rápido), **pendiente agrupada con
-  `vueltas_restantes` como proxy del combustible**, curva de tiempo por edad, y un campo
-  `concluyente`.
+- `degradacion_por_compuesto` devuelve, por compuesto: la **degradación PURA con un intercepto
+  por piloto** (efectos fijos por centrado, teorema de Frisch-Waugh-Lovell) con su **error
+  estándar e intervalo del 95 %**, la **pendiente NETA** (neumático + aligeramiento, lo que se
+  ve en pista), el **efecto del combustible**, la cifra del modelo viejo sin efectos fijos y el
+  **sesgo de composición** entre las dos, la pendiente de cada piloto y su mediana, un control
+  interno con efectos fijos por stint, la curva de tiempo por edad, el sesgo del filtro
+  `ritmo_atipico`, y los campos `concluyente`, `combustible_identificado` y `advertencia`.
 
 Para probar cualquiera sin gastar tokens de modelo:
 
@@ -92,31 +95,68 @@ uv run datos_f1.py buscar_sesiones year=2024 circuito=Monza tipo=Race
   pilotos con pendiente estimable (mínimo 5 vueltas cada uno). El agente la respeta: no da
   recomendación de estrategia sobre un compuesto no concluyente.
 - **La colinealidad es el problema central y no se resuelve con una carrera.** Dentro de un
-  stint, la edad del neumático y las vueltas restantes avanzan juntas: el combustible vale
-  0,044-0,064 s por vuelta y la degradación 0,057-0,078, del mismo tamaño y en sentido
-  contrario. Una regresión de una sola variable reporta casi cero. **Hay que meter la carga de
-  combustible como variable propia, y aun así con una sola carrera es frágil.**
+  stint, `edad_neumatico + vueltas_restantes` es **constante por construcción**
+  (`tyre_age_at_start − lap_start + ultima_vuelta`). Consecuencias, las dos verificadas en
+  datos: (a) **efectos fijos por stint y término de combustible juntos son un sistema singular**,
+  siempre, así que ese modelo solo sirve como control sin el combustible; (b) el combustible se
+  identifica **únicamente** con la variación ENTRE stints del mismo piloto, así que en un
+  compuesto donde ningún piloto hizo dos stints —Imola HARD, Hungaroring SOFT— la degradación
+  pura **no es estimable** y la herramienta devuelve `combustible_identificado: false`. Ahí solo
+  se puede reportar la pendiente neta.
+- **El efecto del combustible queda en 0,037-0,042 s por vuelta restante** en las dos carreras y
+  en los compuestos donde se identifica. Es consistente y del orden físico correcto
+  (≈1,7 kg/vuelta × ≈0,03 s/kg), y sirve de control de sanidad del modelo.
+- **La edad 0 nunca se observa.** La primera vuelta de cada stint es salida de pits o la vuelta 1
+  de la carrera, y las dos quedan excluidas: en las dos carreras eso es 60/60 y 47/47 stints. La
+  edad mínima observable es 1 y el intercepto es extrapolación de una vuelta hacia atrás. Por eso
+  `edad_neumatico` se deja igual al campo `tyre_age_at_start` de OpenF1, **sin sumarle 1**: la
+  pendiente es idéntica en las dos convenciones y así la columna es trazable contra la API.
 - **Validación (regla del proyecto):** predecir **carreras completas no vistas**. Nunca partir
   vueltas de la misma carrera entre entrenamiento y prueba: la vuelta 14 y la 15 del mismo
   stint caerían en ambos lados y la métrica sale bonita y falsa.
 
 ## Resultados verificados hasta hoy (2 carreras)
 
+> Cifras **revisadas el 1 dic 2026** con el estimador de la etapa 1 (intercepto por piloto). Se
+> dejan al lado las del modelo anterior, porque la diferencia entre las dos es el hallazgo.
+
 | | Imola 2024 (`9515`) | Hungaroring 2024 (`9566`) |
 |---|---|---|
 | Vueltas limpias (umbral 1,07) | 1.142 / 1.239 — 92,2 % | 1.204 / 1.356 — 88,8 % |
 | Paradas · mediana de pit lane | 26 · 30,1 s | 40 · 21,8 s |
-| MEDIUM ajustada | 0,057 s/vuelta | 0,076 s/vuelta |
-| **HARD ajustada** | **0,078 s/vuelta** | **0,078 s/vuelta** |
-| Pendiente cruda engañosa | HARD 0,009 (parecía plano) | MEDIUM −0,002 (parecía plano) |
-| SOFT | no concluyente (11 vueltas, 2 pilotos) | no concluyente (34 vueltas, 3 pilotos, −0,139) |
-| Vueltas para que el desgaste pague la parada | ≈33 medio / ≈28 duro | ≈24 |
+| MEDIUM — degradación pura | **0,070** ± 0,005 s/vuelta | **0,061** ± 0,006 s/vuelta |
+| MEDIUM — modelo viejo (sin efectos fijos) | 0,057 | 0,076 |
+| HARD — degradación pura | **no estimable** (ningún piloto repitió el compuesto) | **0,074** ± 0,004 s/vuelta |
+| HARD — modelo viejo (sin efectos fijos) | 0,078 | 0,078 |
+| HARD — pendiente neta (único comparable) | **0,015** ± 0,002 | **0,028** ± 0,003 |
+| Efecto del combustible | 0,037 s/vuelta restante | 0,042 s/vuelta restante |
+| SOFT | no concluyente (11 vueltas, 2 pilotos) | 34 vueltas: pendiente negativa, no interpretable |
+| Vueltas para que el desgaste pague la parada | ≈29 medio (antes ≈33) · duro no estimable | ≈24 duro (igual) · ≈27 medio (antes ≈24) |
 
-**El duro dio 0,078 s/vuelta en dos circuitos y temperaturas distintas: es la línea base a
-superar en la fase 2.** Un modelo que no le gane a `ritmo_base_del_piloto + pendiente ×
-edad_neumatico` no está aportando. Pero son **dos carreras**: falta el SOFT con stints de
-verdad, carreras de lluvia (de INTERMEDIATE y WET no hay nada) y circuitos de degradación
-alta.
+**El "0,078 s/vuelta replicado en dos circuitos" no existe: eran dos cosas distintas con el
+mismo número.** En Hungaroring la cifra sobrevive (0,074 pura, sesgo de composición de solo
+0,005): ahí 16 de 43 pares piloto-compuesto hicieron dos stints, y esa variación entre stints es
+la que permite separar neumático de combustible. En Imola los 19 stints de duro son 19 pilotos
+con un stint cada uno, así que el intercepto por piloto equivale al intercepto por stint y la
+separación es **matemáticamente imposible**. El modelo viejo la "resolvió" apoyándose en las
+diferencias de velocidad entre pilotos: le cargó 0,078 al neumático y 0,064 al combustible
+—casi el doble del efecto físico— cuando lo único medible ahí es una **pendiente neta de
+0,015 s/vuelta**. La neta es lo que no se movió: 0,014 en el modelo viejo, 0,015 en el nuevo.
+
+Comparando lo comparable (netas, lo único que existe en ambas), **el duro pierde 0,015 s/vuelta
+en Imola y 0,028 en Hungaroring: un factor de casi 2 entre circuitos.** Eso sí es un hallazgo, y
+es el contrario del que decía la réplica falsa.
+
+La línea base a superar en la fase 2 es `ritmo_base_del_piloto + pendiente × edad_neumatico` con
+estas cifras. Pero son **dos carreras**: falta el SOFT con stints de verdad, carreras de lluvia
+(de INTERMEDIATE y WET no hay nada) y circuitos de degradación alta.
+
+**Lo que el filtro `ritmo_atipico` NO estaba haciendo.** Se temía que botar vueltas por lentas
+sesgara la degradación hacia abajo (selección sobre la variable dependiente). Medido: bota 3
+vueltas en Imola (0,3 %) y 16 en Hungaroring (1,3 %), y en Hungaroring las botadas tienen edad
+mediana 4,5 contra 12 de las limpias, o sea **son más jóvenes**, no neumáticos acabados. El filtro
+se queda como está; la preocupación queda cerrada con datos y documentada en el campo
+`sesgo_ritmo_atipico` de cada corrida.
 
 Entregables en `salidas/` (informes de 19-22 KB con 11 secciones cada uno) y las trazas
 completas de las dos corridas en `docs/corridas/`. El grafo del razonamiento del agente

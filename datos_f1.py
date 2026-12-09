@@ -165,8 +165,102 @@ def _regresion(xs: list[list[float]], ys: list[float]) -> list[float] | None:
     return _resolver(A, v)
 
 
+def _minimos_cuadrados(X: list[list[float]], ys: list[float], gl_absorbidos: int = 0) -> dict | None:
+    """MCO sobre una matriz de diseño ya construida: coeficientes, error estándar y R².
+
+    `gl_absorbidos` son los grados de libertad que consumieron los efectos fijos quitados
+    por centrado: no aparecen como columnas de X, pero sí se estimaron. Sin descontarlos
+    el error estándar sale optimista.
+    """
+    n, k = len(ys), len(X[0])
+    gl = n - k - gl_absorbidos
+    if gl < 1:
+        return None
+    A = [[sum(f[a] * f[b] for f in X) for b in range(k)] for a in range(k)]
+    v = [sum(X[i][a] * ys[i] for i in range(n)) for a in range(k)]
+    coeficientes = _resolver(A, v)
+    if coeficientes is None:
+        return None
+
+    ssr = sum((ys[i] - sum(coeficientes[j] * X[i][j] for j in range(k))) ** 2 for i in range(n))
+    media = sum(ys) / n
+    sst = sum((y - media) ** 2 for y in ys)
+    sigma2 = ssr / gl
+
+    # SE(b_j) = raíz de sigma² por el elemento j,j de la inversa de X'X. En vez de invertir
+    # la matriz entera, se resuelve A·z = e_j y se toma z[j].
+    errores: list[float | None] = []
+    for j in range(k):
+        z = _resolver(A, [1.0 if i == j else 0.0 for i in range(k)])
+        errores.append((sigma2 * z[j]) ** 0.5 if z is not None and z[j] > 0 else None)
+
+    return {
+        "coeficientes": coeficientes,
+        "errores": errores,
+        "r2": 1 - ssr / sst if sst > 0 else None,
+        "n": n,
+        "gl": gl,
+    }
+
+
+def _efectos_fijos(
+    claves: list[Any], xs: list[list[float]], ys: list[float], min_por_grupo: int = 2
+) -> dict | None:
+    """Regresión con un intercepto propio por grupo (por piloto, o por piloto y stint).
+
+    Se resuelve restándole a cada observación la media de su grupo. Por el teorema de
+    Frisch-Waugh-Lovell eso da EXACTAMENTE la misma pendiente que meter una variable dummy
+    por grupo, sin construir 20 columnas, sin arriesgar un sistema singular por olvidar la
+    categoría de referencia y mucho mejor condicionado. Los interceptos se recuperan al final
+    con alfa_g = media(y_g) - suma(b_j * media(x_j,g)).
+
+    OJO con la lectura: aquí `coeficientes[0]` es la PRIMERA VARIABLE, no un intercepto
+    (el intercepto quedó absorbido en los efectos fijos).
+    """
+    indices: dict[Any, list[int]] = {}
+    for i, clave in enumerate(claves):
+        indices.setdefault(clave, []).append(i)
+    usables = {c: idx for c, idx in indices.items() if len(idx) >= min_por_grupo}
+    if len(usables) < 2:
+        return None
+
+    k = len(xs[0])
+    medias = {
+        c: (
+            sum(ys[i] for i in idx) / len(idx),
+            [sum(xs[i][j] for i in idx) / len(idx) for j in range(k)],
+        )
+        for c, idx in usables.items()
+    }
+    grupo_de = {i: c for c, idx in usables.items() for i in idx}
+    filas = sorted(grupo_de)
+
+    ajuste = _minimos_cuadrados(
+        [[xs[i][j] - medias[grupo_de[i]][1][j] for j in range(k)] for i in filas],
+        [ys[i] - medias[grupo_de[i]][0] for i in filas],
+        gl_absorbidos=len(usables),
+    )
+    if ajuste is None:
+        return None
+
+    b = ajuste["coeficientes"]
+    ajuste["interceptos"] = {
+        c: media_y - sum(b[j] * media_x[j] for j in range(k)) for c, (media_y, media_x) in medias.items()
+    }
+    ajuste["grupos"] = len(usables)
+    ajuste["vueltas_descartadas"] = len(ys) - len(filas)
+    return ajuste
+
+
 def _redondear(valor: Any, decimales: int = 3) -> Any:
     return round(valor, decimales) if isinstance(valor, (int, float)) else valor
+
+
+def _intervalo(valor: Any, error: Any) -> list[float] | None:
+    """Intervalo de confianza del 95 % (normal: con cientos de grados de libertad, t ≈ 1,96)."""
+    if not isinstance(valor, (int, float)) or not isinstance(error, (int, float)):
+        return None
+    return [_redondear(valor - 1.96 * error), _redondear(valor + 1.96 * error)]
 
 
 # =========================================================================== #
@@ -556,14 +650,33 @@ async def tabla_vueltas(args: dict[str, Any]) -> dict[str, Any]:
 @tool(
     "degradacion_por_compuesto",
     "Mide la LÍNEA BASE de degradación de una sesión sobre las vueltas limpias: cuántos "
-    "segundos por vuelta pierde cada compuesto a medida que envejece el neumático. "
-    "Calcula (a) la pendiente de cada piloto con cada compuesto y reporta su mediana "
-    "entre pilotos (robusta a que un piloto sea más rápido que otro), (b) una pendiente "
-    "agrupada que incluye vueltas_restantes como proxy del combustible (el carro se "
-    "aligera y eso disfraza el desgaste) y (c) la mediana de tiempo por cada edad de "
-    "neumático. Guarda un CSV con la pendiente de cada piloto. OJO: esto NO es desgaste "
-    "físico medido, es pérdida de ritmo por edad del neumático, que es lo que sí se "
-    "puede estimar con datos públicos.",
+    "segundos por vuelta pierde cada compuesto a medida que envejece el neumático.\n"
+    "La cifra que debes reportar es 'degradacion_seg_por_vuelta' (degradación PURA, ya "
+    "descontado el aligeramiento del carro): sale de un modelo con un "
+    "intercepto propio por piloto (efectos fijos), así que NO confunde 'el neumático se gastó' "
+    "con 'el que lo llevaba era un carro lento'. Repórtala siempre junto a su error_estandar y "
+    "su intervalo_95; si el intervalo cruza el cero, la carrera no identificó degradación en ese "
+    "compuesto y debes decirlo así, sin dar recomendación de estrategia.\n"
+    "Si 'combustible_identificado' es false, esa cifra viene nula: en ese compuesto ningún "
+    "piloto hizo dos stints, así que la carrera no permite separar neumático de combustible. "
+    "Reporta entonces 'degradacion_neta_seg_por_vuelta' (los dos efectos juntos, que es lo que "
+    "se ve en pista), llámala NETA en el informe y copia 'nota_identificacion' en la sección de "
+    "metodología. No presentes una neta como si fuera pura ni las compares entre compuestos sin "
+    "advertirlo.\n"
+    "También devuelve 'sin_efectos_fijos_seg_por_vuelta' (el modelo viejo, un solo intercepto "
+    "para los 20 pilotos) y 'sesgo_de_composicion', que es la diferencia entre los dos. Ese "
+    "sesgo NO es un hallazgo de pista: es cuánto le cobraba al neumático la lentitud de los "
+    "pilotos que hicieron stints largos. Menciónalo como nota metodológica, nunca como "
+    "degradación.\n"
+    "Más: la pendiente de cada piloto por separado y su mediana; la mediana de tiempo por cada "
+    "edad de neumático; 'diagnostico_por_stint' (control interno, mezcla neumático y "
+    "combustible a propósito: NO es una cifra de degradación); y 'sesgo_ritmo_atipico', que "
+    "cuantifica cuántas vueltas lentas excluyó el filtro y a qué edad de neumático estaban. "
+    "Guarda un CSV con la pendiente y el ritmo base de cada piloto.\n"
+    "OJO: esto NO es desgaste físico medido, es pérdida de ritmo por edad del neumático, que es "
+    "lo que sí se puede estimar con datos públicos. Y la edad 0 nunca se observa (la primera "
+    "vuelta de cada stint sale de pits o es la vuelta 1): el intercepto es extrapolación de una "
+    "vuelta hacia atrás.",
     {
         "type": "object",
         "properties": {
@@ -614,35 +727,180 @@ async def degradacion_por_compuesto(args: dict[str, Any]) -> dict[str, Any]:
                     "edad_min": min(f["edad_neumatico"] for f in suyas),
                     "edad_max": max(f["edad_neumatico"] for f in suyas),
                     "mejor_vuelta": _redondear(min(f["lap_duration"] for f in suyas)),
+                    "n_stints": len({f["stint_number"] for f in suyas}),
                     "pendiente_seg_por_vuelta": _redondear(ajuste[1]),
                 }
             )
 
-        agrupada = _regresion(
-            [[f["edad_neumatico"], f["vueltas_restantes"]] for f in del_compuesto],
-            [f["lap_duration"] for f in del_compuesto],
+        edades = [[f["edad_neumatico"], f["vueltas_restantes"]] for f in del_compuesto]
+        tiempos = [f["lap_duration"] for f in del_compuesto]
+
+        # M0 — la especificación anterior: un solo intercepto para los 20 pilotos. Se conserva
+        # solo para poder mostrar cuánto movía el sesgo de composición.
+        m0 = _regresion(edades, tiempos)
+
+        pilotos_clave = [f["driver_number"] for f in del_compuesto]
+
+        # M1 — la cifra oficial: un intercepto por piloto, para separar la degradación PURA del
+        # efecto del combustible. OJO con la identificación: el combustible solo se reconoce
+        # gracias a la variación ENTRE stints del mismo piloto. Si en un compuesto ningún piloto
+        # corrió dos stints, el intercepto por piloto equivale al intercepto por stint, y dentro
+        # de un stint edad + vueltas_restantes es CONSTANTE: el sistema queda singular y la
+        # degradación pura NO es estimable con esta carrera. _efectos_fijos devuelve None ahí.
+        m1 = _efectos_fijos(pilotos_clave, edades, tiempos)
+
+        # M1n — un intercepto por piloto y solo la edad: la pendiente NETA, que es lo que se ve
+        # en pista (neumático gastándose y carro aligerándose a la vez). Siempre estimable, y es
+        # la única cifra disponible cuando M1 no se identifica.
+        m1n = _efectos_fijos(pilotos_clave, [[f["edad_neumatico"]] for f in del_compuesto], tiempos)
+
+        # M2 — control, NO cifra de degradación: un intercepto por stint y sin término de
+        # combustible. Dentro de un stint, edad + vueltas_restantes es CONSTANTE, así que meter
+        # las dos cosas a la vez volvería el sistema singular; la pendiente de M2 mezcla
+        # neumático y combustible a propósito. Si m2 ≈ m1.edad − m1.combustible, la estructura
+        # de M1 es consistente y el agrupamiento por stint no estaba inventando la pendiente.
+        m2 = _efectos_fijos(
+            [(f["driver_number"], f["stint_number"]) for f in del_compuesto],
+            [[f["edad_neumatico"]] for f in del_compuesto],
+            tiempos,
         )
+
+        degradacion = m1["coeficientes"][0] if m1 else None
+        error_est = m1["errores"][0] if m1 else None
+        combustible = m1["coeficientes"][1] if m1 else None
+        neta = m1n["coeficientes"][0] if m1n else None
+        error_neta = m1n["errores"][0] if m1n else None
+        ajuste_base = m1 or m1n
+
+        # Ritmo base de cada piloto con neumático nuevo, evaluado a la mitad de carrera típica
+        # del compuesto para que la cifra sea un tiempo de vuelta legible y comparable entre
+        # pilotos. Es el insumo del modelo de la fase 2 (ritmo_base + pendiente × edad).
+        if ajuste_base:
+            # Si el combustible está identificado, el intercepto se evalúa a la mitad de carrera
+            # típica del compuesto para que quede un tiempo de vuelta legible; si no, el
+            # intercepto de M1n ya es el tiempo con neumático nuevo en condiciones promedio.
+            corrimiento = (
+                combustible * statistics.median([f["vueltas_restantes"] for f in del_compuesto])
+                if combustible is not None
+                else 0.0
+            )
+            for fila in por_piloto:
+                if fila["compound"] != compuesto:
+                    continue
+                alfa = ajuste_base["interceptos"].get(fila["driver_number"])
+                if alfa is not None:
+                    fila["ritmo_base_neumatico_nuevo"] = _redondear(alfa + corrimiento)
+
         por_edad: dict[int, list[float]] = {}
         for f in del_compuesto:
             por_edad.setdefault(f["edad_neumatico"], []).append(f["lap_duration"])
 
+        # Una pendiente negativa y estadísticamente nítida NO es un neumático que se recupera:
+        # es la pista gomándose (los tiempos bajan para todos) metiéndose en el coeficiente.
+        usada = degradacion if m1 is not None else neta
+        error_usado = error_est if m1 is not None else error_neta
+        advertencia = None
+        if usada is not None and error_usado and usada < 0 and abs(usada) > 1.96 * error_usado:
+            advertencia = (
+                "Pendiente NEGATIVA y distinta de cero: este compuesto aparece mejorando con la "
+                "edad del neumático. Eso no es físico. Casi siempre es evolución de la pista "
+                "(se goma y los tiempos bajan para todos) o una muestra chica concentrada al "
+                "final de la carrera. Repórtalo como NO interpretable, no como degradación "
+                "negativa, y no lo uses para recomendar estrategia."
+            )
+
+        stints_del_compuesto = {(f["driver_number"], f["stint_number"]) for f in del_compuesto}
         resultado[compuesto] = {
             "vueltas_limpias": len(del_compuesto),
+            "stints": len(stints_del_compuesto),
+            # --- la cifra oficial: degradación PURA del neumático, sin el aligeramiento ---
+            "degradacion_seg_por_vuelta": _redondear(degradacion),
+            "error_estandar": _redondear(error_est),
+            "intervalo_95": _intervalo(degradacion, error_est),
+            "efecto_combustible_seg_por_vuelta_restante": _redondear(combustible),
+            "combustible_identificado": m1 is not None,
+            "nota_identificacion": None if m1 is not None else (
+                "En esta carrera ningún piloto usó este compuesto en dos stints distintos. Con un "
+                "intercepto por piloto, la edad del neumático y las vueltas restantes pasan a ser "
+                "la misma variable (dentro de un stint su suma es constante), así que el sistema es "
+                "singular: la degradación PURA no es estimable aquí y el efecto del combustible "
+                "tampoco. Usa la pendiente neta y dilo explícitamente en el informe."
+            ),
+            # --- pendiente NETA: neumático y aligeramiento juntos, que es lo que se ve en pista ---
+            "degradacion_neta_seg_por_vuelta": _redondear(neta),
+            "error_estandar_neta": _redondear(error_neta),
+            "intervalo_95_neta": _intervalo(neta, error_neta),
+            "r2_dentro_del_piloto": _redondear(ajuste_base["r2"]) if ajuste_base else None,
+            "pilotos_en_el_ajuste": ajuste_base["grupos"] if ajuste_base else None,
+            # --- cuánto movía el sesgo que tenía el modelo anterior (un solo intercepto) ---
+            "sin_efectos_fijos_seg_por_vuelta": _redondear(m0[1]) if m0 else None,
+            "sin_efectos_fijos_neta": _redondear(m0[1] - m0[2]) if m0 else None,
+            "sesgo_de_composicion": (
+                _redondear(m0[1] - degradacion) if m0 and degradacion is not None else None
+            ),
+            "sesgo_de_composicion_neta": (
+                _redondear(m0[1] - m0[2] - neta) if m0 and neta is not None else None
+            ),
+            # --- pendientes piloto por piloto ---
             "pilotos_con_pendiente": len(pendientes),
             "pendiente_mediana_seg_por_vuelta": _redondear(statistics.median(pendientes)) if pendientes else None,
             "pendiente_min": _redondear(min(pendientes)) if pendientes else None,
             "pendiente_max": _redondear(max(pendientes)) if pendientes else None,
-            "pendiente_agrupada_ajustada_por_combustible": _redondear(agrupada[1]) if agrupada else None,
-            "efecto_combustible_seg_por_vuelta_restante": _redondear(agrupada[2]) if agrupada else None,
+            # --- control interno, no es degradación ---
+            "diagnostico_por_stint": {
+                "pendiente_neta_observada": _redondear(m2["coeficientes"][0]) if m2 else None,
+                "esperada_si_m1_es_consistente": (
+                    _redondear(degradacion - combustible)
+                    if degradacion is not None and combustible is not None
+                    else None
+                ),
+                "stints_en_el_ajuste": m2["grupos"] if m2 else None,
+                "nota": "Mezcla neumático y combustible a propósito (dentro de un stint los dos "
+                        "son la misma variable). No la reportes como degradación.",
+            },
+            "advertencia": advertencia,
             "mediana_por_edad": [
                 {"edad": edad, "n": len(ts), "mediana_seg": _redondear(statistics.median(ts))}
                 for edad, ts in sorted(por_edad.items())
                 if len(ts) >= 3
             ],
-            "concluyente": len(del_compuesto) >= 20 and len(pendientes) >= 3,
+            # Concluyente = hay muestra Y la cifra que sí se identificó se distingue del cero.
+            "concluyente": (
+                len(del_compuesto) >= 20
+                and len(pendientes) >= 3
+                and usada is not None
+                and error_usado
+                and abs(usada) > 1.96 * error_usado
+                and advertencia is None
+            ),
         }
 
     duraciones = [p.get("lane_duration") for p in sesion["paradas"] if isinstance(p.get("lane_duration"), (int, float))]
+    # El filtro ritmo_atipico excluye vueltas POR SER LENTAS, que es justo la señal de un
+    # neumático acabado: es selección sobre la variable dependiente. Aquí no se cambia el filtro,
+    # se mide su sesgo para poder declararlo.
+    edades_limpias = sorted(f["edad_neumatico"] for f in limpias)
+    atipicas = [
+        f["edad_neumatico"]
+        for f in filas
+        if f["motivo_exclusion"] == "ritmo_atipico" and isinstance(f["edad_neumatico"], int)
+    ]
+    corte_q3 = statistics.quantiles(edades_limpias, n=4)[2] if len(edades_limpias) >= 4 else None
+    sesgo_filtro = {
+        "vueltas_excluidas": len(atipicas),
+        "porcentaje_de_las_analizables": _redondear(100 * len(atipicas) / (len(atipicas) + len(limpias)), 1)
+        if atipicas or limpias
+        else None,
+        "edad_mediana_de_las_excluidas": _redondear(statistics.median(atipicas)) if atipicas else None,
+        "edad_mediana_de_las_limpias": _redondear(statistics.median(edades_limpias)) if edades_limpias else None,
+        "excluidas_en_el_cuartil_de_mas_edad": (
+            sum(1 for e in atipicas if e >= corte_q3) if corte_q3 is not None else None
+        ),
+        "nota": "El filtro bota vueltas por ser lentas, que es exactamente lo que hace un "
+                "neumático acabado. Si las excluidas se concentran en edades altas, la "
+                "degradación reportada está sesgada HACIA ABAJO: es un piso, no un promedio.",
+    }
+
     mediana_parada = statistics.median(duraciones) if duraciones else None
 
     archivo = None
@@ -651,7 +909,9 @@ async def degradacion_por_compuesto(args: dict[str, Any]) -> dict[str, Any]:
         archivo = _escribir_csv(
             nombre,
             por_piloto,
-            ["compound", "driver_number", "piloto", "equipo", "vueltas_limpias", "edad_min", "edad_max", "mejor_vuelta", "pendiente_seg_por_vuelta"],
+            ["compound", "driver_number", "piloto", "equipo", "vueltas_limpias", "n_stints",
+             "edad_min", "edad_max", "mejor_vuelta", "pendiente_seg_por_vuelta",
+             "ritmo_base_neumatico_nuevo"],
         )
 
     return ok(
@@ -668,8 +928,21 @@ async def degradacion_por_compuesto(args: dict[str, Any]) -> dict[str, Any]:
                 "vueltas_usadas": len(limpias),
                 "umbral_ritmo": umbral,
                 "min_vueltas_por_piloto": minimo,
+                "modelo": "tiempo_de_vuelta = intercepto_del_piloto + b1 * edad_neumatico + "
+                          "b2 * vueltas_restantes. b1 es la degradación; el intercepto por piloto "
+                          "(efectos fijos, resueltos por centrado dentro del piloto) impide que la "
+                          "lentitud del carro se le cobre al neumático.",
+                "edad_neumatico": "Vueltas ya rodadas por el juego, igual que tyre_age_at_start de "
+                                  "OpenF1 (0 = juego nuevo). La edad 0 nunca sobrevive al filtrado "
+                                  "porque la primera vuelta de cada stint sale de pits o es la "
+                                  "vuelta 1 de la carrera: la edad mínima observable es 1.",
+                "limitacion_del_error_estandar": "Es el error clásico. Las vueltas de un mismo "
+                                                 "stint están correlacionadas, así que el error real "
+                                                 "es MAYOR que el reportado. Con varias carreras "
+                                                 "habrá que agruparlo por stint.",
                 "advertencia": "Pérdida de ritmo, no desgaste físico. Una sola carrera y un solo circuito no generalizan.",
             },
+            "sesgo_ritmo_atipico": sesgo_filtro,
             "por_compuesto": resultado,
             "costo_de_parar": {
                 "mediana_lane_duration_seg": _redondear(mediana_parada) if mediana_parada else None,
