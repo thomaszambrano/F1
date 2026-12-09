@@ -61,12 +61,21 @@ Es independiente de todo lo demás y arranca primero porque el registro en Oracl
 fricción (región base sin capacidad ARM, retención de un dólar en la tarjeta) y porque su
 resultado decide la arquitectura.
 
+> **Paso a paso detallado:** [`etapa-0-oracle-paso-a-paso.md`](etapa-0-oracle-paso-a-paso.md)
+> (9 dic 2026). Incluye los dos tropiezos previsibles —«Out of host capacity» y el rechazo de
+> registro— y por qué el puerto 11434 no se abre nunca en el firewall.
+
 - [ ] Cuenta en Oracle Cloud, región base con soporte de Ampere A1, capacidad on-demand.
 - [ ] VM `VM.Standard.A1.Flex` dentro del límite Always Free vigente: **2 OCPU y 12 GB**
-      (el 4/24 que repiten las guías se redujo el 15 de junio de 2026).
+      (el 4/24 que repiten las guías se redujo en 2026). **Confirmado el 9 dic 2026** contra
+      varias fuentes: el tope son 1.500 OCPU-hora y 9.000 GB-hora al mes. La página oficial de
+      Oracle todavía mostraba la cifra vieja, así que **manda lo que diga la consola**.
 - [ ] Ollama con la configuración de `scripts/docker-compose.granite.yml` (ojo:
       `KEEP_ALIVE` alto, **no** `0`).
 - [ ] `ibm/granite4:tiny-h` descargado (7B totales, 1B activos, híbrido Mamba-2).
+      **Confirmado el 9 dic 2026:** el tag existe, 4,2 GB de descarga y 6,94 B de parámetros,
+      así que cabe en 12 GB con margen para el contexto de 32k. Si el `pull` falla, el
+      respaldo es `ibm/granite4:micro-h` (3,19 B, 1,9 GB).
 - [ ] `scripts/medir_ollama.py` ejecutado y su salida pegada aquí abajo.
 
 **Resultado de la medición:** _(pendiente)_
