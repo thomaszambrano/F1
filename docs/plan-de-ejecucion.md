@@ -36,6 +36,29 @@ Este plan ordena las dos cosas en un solo camino y dice qué bloquea a qué.
 | Set de evaluación del agente | No existe |
 | Fases 2 a 5 | Nada escrito |
 
+## Cómo se versiona esto: una rama por etapa
+
+Desde el 9 de diciembre de 2026, **cada etapa vive en su propia rama** y `main` queda como
+estaba. La idea es que el historial se lea por etapas del plan, no por días de trabajo, y que
+el diff de una etapa se pueda revisar sin el ruido de las otras.
+
+| Rama | Etapa | Qué trae |
+|---|---|---|
+| `main` | — | El commit inicial. Sin tocar. |
+| `etapa-1-estimador-efectos-fijos` | 1 (Pista A) | El estimador con efectos fijos por piloto, error estándar, el control por stint, y las cifras revisadas en `CLAUDE.md` y `README.md`. |
+| `etapa-0-granite-oracle` | 0 (Pista B) | `scripts/` (compose de Ollama y `medir_ollama.py`) y el paso a paso de Oracle. Apilada sobre la de etapa 1. |
+
+**Por qué la de etapa 0 está apilada y no sale de `main`:** este archivo lo tocan las dos
+etapas. Sacarlas las dos de `main` obligaría a duplicarlo o a perder las ediciones de una.
+Apilando, la versión del 26 de noviembre queda en la rama de etapa 1 y los enlaces y límites
+verificados el 9 de diciembre en la de etapa 0, cada cosa en la etapa que la produjo. El costo
+es que el diff de `etapa-0-granite-oracle` contra `main` incluye la etapa 1; si solo interesa
+lo de etapa 0, comparar contra `etapa-1-estimador-efectos-fijos`.
+
+**Regla de aquí en adelante:** rama nueva por etapa, nombrada `etapa-N-<tema>`, y si depende de
+otra etapa, se apila sobre ella en vez de salir de `main`. Las etapas independientes —la 6 y la
+7 lo son— sí salen de `main`.
+
 ## Las dos pistas y la única dependencia entre ellas
 
 **Pista A — datos y modelos.** Es la sustancia del proyecto: qué tan buenas son las cifras.
