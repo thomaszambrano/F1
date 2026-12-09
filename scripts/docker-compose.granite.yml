@@ -1,0 +1,37 @@
+# Ollama sirviendo Granite en el servidor ARM de Oracle (Always Free, 2 OCPU / 12 GB).
+#
+# Esta configuración está pensada para un AGENTE, no para peticiones sueltas, y por eso se
+# aparta en tres puntos del ejemplo típico de Docker Compose que circula por internet:
+#
+#   1. KEEP_ALIVE alto, NO "0".  Con "0" el modelo se descarga después de cada petición, y
+#      con él se va la caché de KV. Un agente de 10 turnos volvería a procesar la
+#      conversación completa en cada turno: el costo crece al cuadrado. Esto es lo que mide
+#      la prueba 3 de medir_ollama.py.
+#   2. Sin mem_limit.  Limitar la memoria no comprime el modelo; solo hace que falle. Con
+#      12 GB de RAM total, un 7B cuantizado más su contexto necesita holgura.
+#   3. Atado a 127.0.0.1.  Ollama NO tiene autenticación. Publicar 11434 en una IP pública
+#      es regalar el servidor. El acceso se hace por túnel SSH desde el Mac:
+#         ssh -N -L 11434:127.0.0.1:11434 ubuntu@IP_DEL_SERVIDOR
+#
+# Arranque:
+#   docker compose -f docker-compose.granite.yml up -d
+#   docker exec granite ollama pull ibm/granite4:tiny-h
+#   python3 medir_ollama.py
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: granite
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      OLLAMA_KEEP_ALIVE: "30m"        # mantener cargado entre turnos (ver punto 1)
+      OLLAMA_NUM_PARALLEL: "1"        # una sola conversación: no partir la caché
+      OLLAMA_MAX_LOADED_MODELS: "1"   # 12 GB no dan para dos modelos
+      OLLAMA_CONTEXT_LENGTH: "32768"  # si da OOM, bajar a 16384
+    restart: unless-stopped
+
+volumes:
+  ollama_data:

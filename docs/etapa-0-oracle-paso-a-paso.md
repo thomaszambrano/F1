@@ -1,0 +1,181 @@
+# Etapa 0 — Paso a paso: servidor ARM en Oracle y medición de Granite
+
+> Escrito el 9 de diciembre de 2026. Acompaña a la etapa 0 de
+> [`plan-de-ejecucion.md`](plan-de-ejecucion.md). El resultado de la medición se pega
+> **allá**, en la sección «Resultado de la medición», no aquí.
+
+## Qué se está midiendo y por qué importa antes de construir
+
+No se está midiendo «qué tan rápido escribe el modelo». Se está midiendo **cuánto tarda en
+leer**. Un agente de 10 turnos arrastra la conversación completa en cada turno, y los
+resultados de `tabla_vueltas` llegan a 40.000 caracteres (unos 10.000 tokens) cada uno. Si
+la caché de prefijo no sobrevive entre peticiones, el turno 10 reprocesa los nueve
+anteriores y el costo total crece **al cuadrado**: 550.000 tokens de prefill en vez de
+100.000. Esa es la prueba 3 de `scripts/medir_ollama.py`, y es la que decide si las etapas
+3 y 4 corren contra Oracle o se van a Modal con GPU (etapa 5).
+
+Por eso esta etapa va primero: **mide antes de construir sobre el supuesto.**
+
+## Los dos límites verificados el 9 dic 2026
+
+| Dato | Valor | Verificado contra |
+|---|---|---|
+| Always Free ARM | **2 OCPU y 12 GB** (1.500 OCPU-hora y 9.000 GB-hora al mes) | Varias fuentes independientes confirman el recorte desde 4/24. La página oficial de Oracle todavía mostraba la cifra vieja, así que **confirma en la consola al crear la VM**, que es lo que manda. |
+| `ibm/granite4:tiny-h` | Existe. 4,2 GB de descarga, 6,94 B de parámetros, híbrido Mamba-2 | Biblioteca de Ollama |
+
+4,2 GB de pesos sobre 12 GB de RAM deja margen de sobra para el contexto de 32.768 tokens
+que fija el `docker-compose.granite.yml`.
+
+---
+
+## Paso 1 — Crear la cuenta (la parte con fricción)
+
+Ve a `https://signup.cloud.oracle.com`.
+
+**Tres decisiones que no se pueden deshacer o que cuestan caro:**
+
+1. **La región base (home region) se elige una vez y no se cambia.** Y no todas las regiones
+   tienen capacidad de Ampere A1 disponible. Elige una región grande y cercana —
+   `us-ashburn-1` (Virginia), `us-phoenix-1`, `sa-saopaulo-1` o `eu-frankfurt-1`. Para
+   Colombia, Ashburn o São Paulo dan la mejor latencia; da igual para esta medición, porque
+   el script corre **dentro** del servidor.
+2. **Pide tarjeta y hace una retención de verificación** (normalmente US$1, en algunas
+   regiones más). Es una retención, no un cobro, y se libera sola. Usa una tarjeta de
+   crédito real: las prepago y las virtuales son la causa número uno de rechazo.
+3. **El nombre y el correo deben cuadrar entre sí.** Los rechazos de registro en Oracle son
+   frecuentes y silenciosos; si te rechazan, escribe a soporte en vez de crear otra cuenta
+   con otro correo, porque eso empeora el problema.
+
+Al terminar quedas con una **prueba de 30 días y unos US$300 de crédito**, y por debajo, el
+**Always Free**, que no caduca. Ojo con la trampa: durante la prueba puedes crear más de
+2 OCPU de ARM porque te lo paga el crédito; cuando la prueba termina, Oracle **apaga todas
+las instancias A1 que excedan el límite y las borra 30 días después.** Así que crea la VM
+dentro del límite gratis desde el principio: 2 OCPU y 12 GB, ni uno más.
+
+## Paso 2 — Crear la máquina virtual
+
+Consola → menú ☰ → **Compute** → **Instances** → **Create instance**.
+
+| Campo | Valor | Por qué |
+|---|---|---|
+| Name | `granite-f1` | |
+| Image | **Ubuntu 24.04** (aarch64 / ARM) | El `docker-compose.granite.yml` asume el usuario `ubuntu` para el túnel SSH. |
+| Shape | **`VM.Standard.A1.Flex`** | Es la ARM gratis. **No** `E2.1.Micro`: esa es x86, tiene 1 GB de RAM y no corre un 7B. |
+| OCPUs / Memory | **2** y **12 GB** | El tope Always Free vigente. La consola te muestra el límite real: hazle caso a ella, no a esta guía. |
+| Boot volume | 50 GB (el de por defecto) | El tope gratis son 200 GB en total. |
+| SSH keys | **Genera el par y descarga la llave privada** | Sin esto no entras nunca más. Guárdala antes de salir de la pantalla. |
+
+En red, deja la VCN que te propone con IP pública. **No toques las reglas de entrada: el
+único puerto que necesitas es el 22.**
+
+### Si sale «Out of host capacity»
+
+Es el tropiezo clásico del tier gratis de Oracle, no un error tuyo. En orden:
+
+1. Reintenta cambiando el **Availability Domain** (AD-1, AD-2, AD-3) en la misma región.
+2. Reintenta a otra hora: la capacidad gratis se libera por rachas, normalmente de madrugada.
+3. Si insiste, **subir la cuenta a Pay As You Go** le da prioridad de capacidad y mantiene
+   el Always Free gratis igual. Pero deja de haber una red de contención: si algún día
+   excedes el límite, te cobran de verdad. Es una decisión tuya, no la tomes por inercia.
+
+## Paso 3 — Entrar y preparar Docker
+
+```bash
+chmod 600 ~/Descargas/ssh-key-*.key               # OpenSSH rechaza llaves con permisos abiertos
+ssh -i ~/Descargas/ssh-key-*.key ubuntu@IP_DEL_SERVIDOR
+```
+
+Ya dentro:
+
+```bash
+sudo apt update && sudo apt install -y docker.io docker-compose-v2
+sudo usermod -aG docker ubuntu
+exit                                              # el grupo nuevo aplica al volver a entrar
+```
+
+## Paso 4 — Subir los dos archivos del repo
+
+Desde el Mac, en la carpeta del proyecto:
+
+```bash
+cd "/Users/thomasosorio/Documents/Proyecto F1 - Pit Wall de estrategia/F1"
+scp -i ~/Descargas/ssh-key-*.key \
+  scripts/docker-compose.granite.yml scripts/medir_ollama.py \
+  ubuntu@IP_DEL_SERVIDOR:~/
+```
+
+`medir_ollama.py` usa **solo la librería estándar** (`urllib`, `json`, `time`): no hay que
+instalar nada de Python en el servidor.
+
+## Paso 5 — Levantar Ollama y bajar el modelo
+
+De vuelta en el servidor:
+
+```bash
+docker compose -f docker-compose.granite.yml up -d
+docker ps                                          # debe aparecer 'granite'
+docker exec granite ollama pull ibm/granite4:tiny-h    # 4,2 GB, tarda unos minutos
+docker exec granite ollama list
+```
+
+Si el `pull` dice *not found*, el tag cambió: mira los disponibles en
+`https://ollama.com/library/granite4/tags` y pásale el nuevo al script como primer
+argumento.
+
+**Por qué no hay que abrir el puerto 11434 en el firewall de Oracle:** el compose ata el
+puerto a `127.0.0.1`, así que solo es visible desde dentro del servidor. Ollama **no tiene
+autenticación**, y un 11434 en una IP pública es alguien más usando tu GPU y tu cuota. El
+acceso remoto, cuando llegue la etapa 4, va por túnel SSH:
+
+```bash
+ssh -N -L 11434:127.0.0.1:11434 ubuntu@IP_DEL_SERVIDOR
+```
+
+## Paso 6 — Medir
+
+Desde el servidor, **no** por el túnel: el túnel agrega latencia de red a una medición que
+es de CPU.
+
+```bash
+python3 medir_ollama.py
+```
+
+Tarda. La prueba 2 manda 80.000 caracteres en frío y en 2 OCPU de ARM eso puede ser varios
+minutos — el `timeout` del script está en 2 horas por esa razón. Si prefieres no depender de
+la sesión SSH:
+
+```bash
+python3 medir_ollama.py 2>&1 | tee medicion-granite-tiny.txt
+```
+
+### Si da OOM o se muere el contenedor
+
+Baja el contexto: en `docker-compose.granite.yml`, `OLLAMA_CONTEXT_LENGTH` de `32768` a
+`16384`, y `docker compose -f docker-compose.granite.yml up -d` otra vez. Si vuelve a pasar,
+mide `ibm/granite4:micro-h` (3,19 B, 1,9 GB) y anota que tiny-h no cupo: **eso también es un
+resultado**, y de los útiles.
+
+## Paso 7 — Cerrar la etapa
+
+1. Pega la salida completa en `docs/plan-de-ejecucion.md`, en «Resultado de la medición».
+2. Aplica la regla de decisión, que quedó fijada **antes** de medir para que el resultado no
+   la mueva:
+
+| Si | Entonces |
+|---|---|
+| Prefill de 20k tokens **< 60 s** y generación **> 10 tok/s** | El nivel mecánico vive gratis en Oracle. La etapa 3 (port a BeeAI) apunta a Oracle. |
+| Prefill de varios minutos | Oracle queda solo para tareas de un turno. La misión completa se va a Modal con vLLM (etapa 5). |
+
+El script imprime el veredicto ya calculado, más la proyección de la misión de 10 turnos con
+caché y sin caché. **La línea de la caché de prefijo es la que hay que leer primero**, porque
+es la diferencia entre 100.000 y 550.000 tokens de prefill en la misma misión.
+
+## Higiene, para que esto no cueste dinero ni se borre solo
+
+- La VM gratis **no se apaga sola** y no genera costo mientras esté dentro de 2 OCPU / 12 GB.
+- Apagar la instancia **no** libera cuota de OCPU-hora, pero tampoco hace falta apagarla.
+- Oracle manda correos de «tu prueba termina en N días». No son una factura; el Always Free
+  sigue después. Lo único que hay que atender es la advertencia de **exceso de A1**, si llegas
+  a crear más instancias.
+- Pon una alarma de presupuesto en US$1 (Billing → Budgets). Si alguna vez llega un correo de
+  esa alarma, algo se salió del tier gratis y lo sabes el mismo día.
