@@ -7,7 +7,8 @@ antes de existir:
 1. Una **tabla de vueltas limpias**, con el compuesto y la edad del neumático de cada vuelta y
    el motivo por el que una vuelta queda excluida.
 2. Una **línea base de degradación por compuesto**, en segundos perdidos por vuelta de
-   envejecimiento, **descontado el efecto del combustible**.
+   envejecimiento, **descontado el efecto del combustible** —y una declaración explícita de
+   cuándo esa separación **no** es posible con los datos de una sola carrera.
 
 Es la pieza de datos de un proyecto más grande de pit wall (simulador de estrategia +
 dashboard); la especificación completa está en
@@ -15,18 +16,41 @@ dashboard); la especificación completa está en
 
 ## Resultado medido (2 carreras de 2024)
 
+> Cifras revisadas el **1 de diciembre de 2026**, con un estimador de efectos fijos por
+> piloto. Las de la primera versión están al lado, porque **la diferencia entre las dos es
+> el hallazgo.**
+
 | | Imola (`9515`) | Hungaroring (`9566`) |
 |---|---|---|
 | Vueltas limpias | 1.142 / 1.239 (92,2 %) | 1.204 / 1.356 (88,8 %) |
-| **HARD** | **0,078 s/vuelta** | **0,078 s/vuelta** |
-| MEDIUM | 0,057 s/vuelta | 0,076 s/vuelta |
-| SOFT | no concluyente | no concluyente |
-| Pendiente cruda engañosa | HARD 0,009 | MEDIUM −0,002 |
+| **HARD — degradación pura** | **no estimable** | **0,074** ± 0,004 s/vuelta |
+| HARD — cifra del modelo sin efectos fijos | 0,078 | 0,078 |
+| **HARD — pendiente neta** (lo único comparable) | **0,015** ± 0,002 | **0,028** ± 0,003 |
+| MEDIUM — degradación pura | 0,070 ± 0,005 | 0,061 ± 0,006 |
+| MEDIUM — sin efectos fijos | 0,057 | 0,076 |
+| SOFT | no concluyente (11 vueltas) | pendiente negativa, no interpretable |
+| Efecto del combustible | 0,037 s/vuelta restante | 0,042 s/vuelta restante |
 
-El hallazgo que justifica el trabajo: **sin separar el combustible, los tiempos en bruto dicen
-que el neumático duro no se degrada.** El carro se aligera 0,044-0,064 s por vuelta y eso
-cancela casi exactamente el desgaste. La cifra válida sale de una regresión con la carga de
-combustible como variable propia.
+**El «0,078 s/vuelta replicado en dos circuitos» no existe: eran dos cosas distintas con el
+mismo número.** En Hungaroring la cifra sobrevive (0,074 pura, con un sesgo de composición de
+apenas 0,005): allí 16 de 43 pares piloto-compuesto hicieron dos stints, y esa variación
+*entre* stints es la que permite separar neumático de combustible. En Imola los 19 stints de
+duro son 19 pilotos con un stint cada uno, así que el intercepto por piloto equivale al
+intercepto por stint y la separación es **matemáticamente imposible**. El modelo viejo la
+«resolvió» apoyándose en las diferencias de velocidad entre pilotos: le cargó 0,078 al
+neumático y 0,064 al combustible —casi el doble del efecto físico— cuando lo único medible
+ahí es una pendiente neta de 0,015 s/vuelta.
+
+Comparando lo comparable, las netas, que es lo único que existe en las dos carreras: **el duro
+pierde 0,015 s/vuelta en Imola y 0,028 en Hungaroring, un factor de casi 2 entre circuitos.**
+Eso sí es un hallazgo, y es el contrario del que decía la réplica falsa.
+
+Lo que sigue en pie de la versión anterior: **sin separar el combustible, los tiempos en bruto
+dicen que el neumático duro casi no se degrada.** El carro se aligera unos 0,04 s por vuelta
+restante —consistente en las dos carreras y del orden físico correcto (≈1,7 kg/vuelta ×
+≈0,03 s/kg)— y eso cancela buena parte del desgaste. La diferencia es que ahora la herramienta
+**declara cuándo el combustible no es identificable** en vez de devolver un número de todos
+modos.
 
 Informes completos en [`salidas/`](salidas/), trazas de las dos corridas en
 [`docs/corridas/`](docs/corridas/) y el grafo del razonamiento del agente en
@@ -76,8 +100,14 @@ está en [`CLAUDE.md`](CLAUDE.md), que Claude Code lee automáticamente al abrir
 ## Qué falta
 
 Por orden: temporada completa con caché en disco, degradación multicarrera con efectos fijos
-(lo único que rompe de verdad la colinealidad combustible/neumático), costo neto de parada,
-contexto de tráfico y validación dejando carreras afuera. Detalle en `CLAUDE.md`.
+por carrera (lo único que rompe de verdad la colinealidad combustible/neumático, y lo que
+permitiría recuperar la cifra pura de Imola imponiendo un coeficiente identificado fuera de esa
+carrera), costo neto de parada, contexto de tráfico y validación dejando carreras afuera.
+
+En paralelo corre una segunda pista: montar estas mismas 5 herramientas MCP bajo un runtime de
+pesos abiertos (BeeAI + Granite 4) y comparar costo y fidelidad contra Claude con el mismo set
+de evaluación. El plan completo, con sus dependencias, está en
+[`docs/plan-de-ejecucion.md`](docs/plan-de-ejecucion.md).
 
 ## Licencia y datos
 

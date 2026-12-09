@@ -61,7 +61,7 @@ Ningún piloto quedó sin vueltas útiles. El reparto confirma la estrategia de 
 
 Dos cosas verificadas con el piloto 1 (Verstappen) antes de construir nada, y que el pipeline de fase 1 debe replicar:
 
-1. **`laps` NO trae el compuesto.** La vuelta 1 del piloto 1 devuelve `lap_duration`, sectores, velocidades y `is_pit_out_lap`, pero ningún campo de neumático. El compuesto sale de cruzar con **`stints`**, que da `compound`, `lap_start`, `lap_end` y `tyre_age_at_start`. Para el piloto 1: stint 1 MEDIUM vueltas 1–24, stint 2 HARD vueltas 25–63, ambos con `tyre_age_at_start = 0` (neumático nuevo). La edad de cada vuelta se calcula: `tyre_age_at_start + (lap_number − lap_start) + 1`.
+1. **`laps` NO trae el compuesto.** La vuelta 1 del piloto 1 devuelve `lap_duration`, sectores, velocidades y `is_pit_out_lap`, pero ningún campo de neumático. El compuesto sale de cruzar con **`stints`**, que da `compound`, `lap_start`, `lap_end` y `tyre_age_at_start`. Para el piloto 1: stint 1 MEDIUM vueltas 1–24, stint 2 HARD vueltas 25–63, ambos con `tyre_age_at_start = 0` (neumático nuevo). La edad de cada vuelta se calcula: `tyre_age_at_start + (lap_number − lap_start)`, sin sumar 1, para que la cifra coincida exactamente con el campo de la API: `tyre_age_at_start` ya cuenta las vueltas rodadas por ese juego (0 = juego nuevo).
 2. **`lap_duration` puede venir vacío.** En esta sesión pasó en 2 vueltas, que quedaron excluidas con el motivo `sin_tiempo`. Si el pipeline no lo controla, esas filas entran como nulos o como ceros y envenenan la pendiente.
 
 Tercera, de paso: en `pit`, el piloto 1 tiene una sola parada (vuelta 24) con `lane_duration = 30,4 s` y `stop_duration = null`. **`stop_duration` no se puede usar** como campo obligatorio porque viene vacío; el campo confiable es `lane_duration`.
@@ -145,7 +145,7 @@ Una línea por filtro, para que la fase 1 lo codifique idéntico:
 | `neutralizada_sc_o_bandera` | Vueltas bajo safety car o bandera (aquí, 1 y 2) | A ritmo controlado el tiempo lo fija el coche de seguridad, no el desgaste. |
 | `sin_compuesto_en_stints` | Vueltas que no caen dentro de ningún stint conocido | Sin compuesto la vuelta no se puede asignar a ninguna curva de degradación. |
 | `ritmo_atipico` | Vueltas > 107 % del mejor tiempo del propio piloto | Saca vueltas en tráfico, levantando o con problema; el 107 % se compara contra el propio piloto para no castigar a los carros lentos. |
-| Edad del neumático | `tyre_age_at_start + (lap_number − lap_start) + 1` | Respeta los neumáticos usados (`tyre_age_at_start > 0`), que no arrancan en cero. |
+| Edad del neumático | `tyre_age_at_start + (lap_number − lap_start)` | Coincide con el campo de OpenF1, que ya viene en vueltas rodadas (0 = nuevo). Respeta los neumáticos usados (`tyre_age_at_start > 0`), que no arrancan en cero. La edad 0 nunca aparece en el análisis: la primera vuelta de cada stint sale de pits o es la vuelta 1 de la carrera, y las dos quedan excluidas, así que la edad mínima observada es 1 y el intercepto del modelo es extrapolación de una vuelta hacia atrás. |
 
 ---
 

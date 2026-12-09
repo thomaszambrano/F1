@@ -1,0 +1,378 @@
+# Plan de ejecución — Pit Wall de estrategia de F1
+
+> Escrito el 26 de noviembre de 2026. Reemplaza la sección "Qué sigue" de `CLAUDE.md`,
+> que queda como contexto histórico. Cuando una etapa termine, actualizar **los dos**
+> archivos.
+
+## Por qué este plan y no el anterior
+
+El plan original (`docs/proyecto-pitwall-f1.md`) tiene 5 fases por disciplina: datos, ML,
+simulador, dashboard, extras. Sigue siendo válido como mapa del producto. Lo que cambió es
+que aparecieron dos cosas que no estaban:
+
+1. **Un hallazgo de revisión del código**: la cifra de titular (0,078 s/vuelta en el duro)
+   sale de una regresión sin efecto por piloto y que mezcla stints. Puede estar inflada por
+   composición de pilotos, no por degradación. Todo lo que viene después se apoya en ese
+   número.
+2. **Una decisión de infraestructura**: usar el ecosistema de IBM (BeeAI, Granite, Code
+   Engine, y vLLM vía Red Hat) con un modelo abierto en un servidor remoto, en vez de
+   depender solo de la sesión del CLI de Claude.
+
+Este plan ordena las dos cosas en un solo camino y dice qué bloquea a qué.
+
+## Estado real al 1 de diciembre de 2026
+
+| Pieza | Estado |
+|---|---|
+| Servidor MCP `datos_f1.py`, 5 herramientas | Funciona |
+| Agente con Claude Agent SDK | Funciona, 2 corridas completas |
+| Imola 2024 y Hungaroring 2024 | Auditadas; informes en `salidas/` con las cifras viejas, a regenerar |
+| Tabla de vueltas limpias | Por carrera, no por temporada |
+| Caché | En memoria, muere con el proceso |
+| Estimador de degradación | **Arreglado (etapa 1): efectos fijos por piloto, error estándar, control por stint** |
+| Costo neto de parada | No existe (solo `lane_duration`) |
+| Contexto de tráfico | No existe |
+| Validación entre carreras | No existe |
+| Set de evaluación del agente | No existe |
+| Fases 2 a 5 | Nada escrito |
+
+## Las dos pistas y la única dependencia entre ellas
+
+**Pista A — datos y modelos.** Es la sustancia del proyecto: qué tan buenas son las cifras.
+
+**Pista B — agentes e IBM.** Es la infraestructura: quién produce esas cifras y a qué costo.
+
+Se pueden trabajar en paralelo, con **una sola dependencia dura**:
+
+> El set de evaluación del agente (etapa 2) compara runtimes contra respuestas conocidas.
+> Si se construye antes de arreglar el estimador (etapa 1), las "respuestas conocidas"
+> quedan congeladas sobre números que van a cambiar, y hay que rehacerlo.
+> **La etapa 1 va antes de la 2. No negociable.**
+>
+> **Dependencia liberada el 1 dic 2026:** la etapa 1 quedó terminada y las cifras nuevas están verificadas. La etapa 2 ya puede congelar respuestas conocidas, con una salvedad: en Imola el duro **no tiene** degradación pura estimable, así que una pregunta de evaluación sobre esa cifra tiene como respuesta correcta *"no es estimable con esta carrera"*, no un número. Es justo el tipo de caso que distingue un runtime que respeta los límites de los datos de uno que inventa.
+
+---
+
+## Etapa 0 — Medir el servidor de Oracle
+
+**Cuándo:** hoy. **Dura:** una hora, casi toda de registro. **Bloquea:** la etapa 5.
+
+Es independiente de todo lo demás y arranca primero porque el registro en Oracle tiene
+fricción (región base sin capacidad ARM, retención de un dólar en la tarjeta) y porque su
+resultado decide la arquitectura.
+
+- [ ] Cuenta en Oracle Cloud, región base con soporte de Ampere A1, capacidad on-demand.
+- [ ] VM `VM.Standard.A1.Flex` dentro del límite Always Free vigente: **2 OCPU y 12 GB**
+      (el 4/24 que repiten las guías se redujo el 15 de junio de 2026).
+- [ ] Ollama con la configuración de `scripts/docker-compose.granite.yml` (ojo:
+      `KEEP_ALIVE` alto, **no** `0`).
+- [ ] `ibm/granite4:tiny-h` descargado (7B totales, 1B activos, híbrido Mamba-2).
+- [ ] `scripts/medir_ollama.py` ejecutado y su salida pegada aquí abajo.
+
+**Resultado de la medición:** _(pendiente)_
+
+**Regla de decisión, fijada antes de medir:**
+
+| Si | Entonces |
+|---|---|
+| Prefill de 20k tokens < 60 s **y** generación > 10 tok/s | El nivel mecánico vive gratis en Oracle. Sigue la etapa 3 contra Oracle. |
+| Prefill de varios minutos | Oracle queda solo para tareas de un turno. La misión completa se va a Modal (etapa 5). |
+
+La caché de prefijo es la variable que más pesa: si sobrevive entre turnos, cada llamada
+solo paga los tokens nuevos; si no, cada turno reprocesa la conversación entera. El script
+mide las dos cosas por separado.
+
+---
+
+## Etapa 1 — Arreglar el estimador de degradación ✅ TERMINADA (1 dic 2026)
+
+**Pista A. Desbloquea:** la etapa 2 y todo lo que use la cifra de degradación.
+
+Los tres defectos de `degradacion_por_compuesto`, y en qué quedó cada uno:
+
+- [x] **1.1 Efecto por piloto.** Resuelto con **efectos fijos por piloto resueltos por centrado
+      dentro del piloto** (teorema de Frisch-Waugh-Lovell): restarle a cada vuelta la media de su
+      propio piloto da exactamente la misma pendiente que 20 variables dummy, sin construir las
+      20 columnas, sin trampa de la dummy y mejor condicionado. Los interceptos se recuperan
+      después con `α_p = ȳ_p − b1·x̄₁_p − b2·x̄₂_p`, y son el `ritmo_base_neumatico_nuevo` que
+      necesita la fase 2.
+- [x] **1.2 Agrupar por stint.** El arreglo que decía este plan —"ajustar por stint y después
+      combinar"— es **imposible junto con el término de combustible**, y la demostración es de
+      una línea: dentro de un stint, `edad_neumatico + vueltas_restantes` es constante
+      (`tyre_age_at_start − lap_start + ultima_vuelta`), así que efectos fijos por stint más
+      combustible es un sistema singular **siempre**. Los efectos fijos por piloto resuelven el
+      diente de sierra igual, porque preservan la variación entre stints, que es justamente la
+      que identifica el combustible. El ajuste por stint se quedó como **control interno**
+      (`diagnostico_por_stint`, sin el término de combustible): si su pendiente cuadra con
+      `pura − combustible`, la estructura del modelo oficial es consistente. Cuadró en los cuatro
+      compuestos identificados (0,034 vs 0,033 · 0,033 vs 0,032 · 0,019 vs 0,019 · −0,270 vs
+      −0,270).
+      *Dato que este plan subestimaba:* el defecto pesaba 7 % de las vueltas limpias en Imola
+      pero **63 % en Hungaroring** (16 de 43 pares piloto-compuesto con 2+ stints), concentrado
+      en el duro, que es el compuesto de la cifra titular.
+- [x] **1.3 Sesgo de `ritmo_atipico`.** Medido, y la sospecha **queda refutada** en estas dos
+      carreras: el filtro bota 3 vueltas en Imola (0,3 %) y 16 en Hungaroring (1,3 %), y en
+      Hungaroring las botadas tienen edad mediana 4,5 contra 12 de las limpias, o sea son **más
+      jóvenes** que las limpias, no neumáticos acabados. El filtro se queda igual. Cada corrida
+      ahora reporta `sesgo_ritmo_atipico` de modo que la preocupación se vuelva a chequear sola
+      en cada circuito nuevo.
+- [x] **Extra: error estándar y R².** `SE(b1) = √(σ²·(X'X)⁻¹₁₁)` con `σ² = SSR/(n−k−efectos
+      fijos)`, aritmética pura, sin dependencias nuevas. Cada cifra sale con su intervalo del
+      95 %, y `concluyente` ahora exige que la cifra se distinga del cero. **Limitación
+      declarada en la herramienta:** las vueltas de un mismo stint están correlacionadas, así que
+      el error real es mayor que el reportado; el error agrupado por stint llega con la etapa 2.
+- [x] **Extra: `edad_neumatico` se queda sin `+1`.** Verificado contra la API: `tyre_age_at_start`
+      es 0-indexado (48/60 stints en 0 en Hungaroring, 38/47 en Imola; valores de 1, 2, 3, 8 y 14
+      en juegos usados, incluido un 14 seguido de un 8 que prueba que cuenta vueltas reales y no
+      un índice). Como **toda** primera vuelta de stint queda excluida (60/60 y 47/47 son salida
+      de pits o vuelta 1), la edad 0 nunca sobrevive al filtrado: la elección del `+1` **no mueve
+      ninguna pendiente ni cambia ninguna fila**. Se deja igual al campo de OpenF1 por
+      trazabilidad. El informe de Imola, que documentaba un `+1` que el código no aplicaba, quedó
+      corregido.
+
+### Resultado: la réplica del 0,078 era falsa
+
+| | Imola (`9515`) | Hungaroring (`9566`) |
+|---|---|---|
+| HARD, modelo viejo | 0,078 | 0,078 |
+| HARD, degradación pura | **no estimable** | **0,074** ± 0,004 |
+| HARD, pendiente neta | **0,015** ± 0,002 | **0,028** ± 0,003 |
+| MEDIUM, pura (viejo) | 0,070 ± 0,005 (0,057) | 0,061 ± 0,006 (0,076) |
+| Combustible | 0,037 s/vuelta restante | 0,042 |
+| Vueltas que paga una parada | ≈29 medio (antes ≈33) | ≈24 duro · ≈27 medio (antes ≈24) |
+
+En Hungaroring la cifra sobrevive: 0,074 pura, con un sesgo de composición de apenas 0,005.
+En Imola **no es estimable**, porque los 19 stints de duro son 19 pilotos con un stint cada uno:
+el intercepto por piloto equivale al intercepto por stint y separar neumático de combustible es
+matemáticamente imposible. El modelo viejo la "resolvió" apoyándose en las diferencias de
+velocidad entre pilotos —le cargó 0,078 al neumático y 0,064 al combustible, casi el doble del
+efecto físico— cuando lo único medible es una neta de 0,015. **La neta es lo que no se movió:
+0,014 con el modelo viejo, 0,015 con el nuevo.**
+
+Comparando netas, que es lo único que existe en ambas carreras: el duro pierde **0,015 s/vuelta
+en Imola y 0,028 en Hungaroring**, factor de casi 2. La sospecha que anotaba este plan era
+correcta en la dirección (el Hungaroring degrada más que Imola) y el "artefacto del ajuste" era
+peor de lo previsto: no es que la cifra estuviera sesgada, es que en Imola **nunca fue
+estimable**.
+
+**Pendiente de esta etapa:** volver a correr el agente completo en las dos carreras (≈US$1,5)
+de modo que se regeneren informes consistentes con las cifras nuevas. Las cifras ya están
+verificadas en modo prueba, gratis; la corrida del agente es solo por los entregables de
+`salidas/`.
+
+**Hereda la etapa 2:** error estándar agrupado por stint, y el efecto del combustible estimado
+con todas las carreras juntas, que es lo que permitiría recuperar la degradación pura de Imola
+imponiendo un coeficiente identificado fuera de esa carrera.
+
+---
+
+## Etapa 2 — Set de evaluación del agente
+
+**Pista B. Depende de:** la etapa 1. **Bloquea:** cualquier afirmación de "este runtime es
+mejor".
+
+- [ ] 3 misiones con respuesta conocida, derivadas de las corridas ya auditadas.
+- [ ] Métricas por corrida: turnos, tokens, costo, duración, y **fidelidad**: ¿cada número
+      del informe aparece en el CSV de soporte?
+- [ ] Un script que corra las 3 misiones contra un runtime y escriba una tabla comparable.
+
+**Para qué sirve de verdad:** no solo para evaluar cambios de prompt, como decía
+`CLAUDE.md`. Es el instrumento que permite comparar **Claude contra Granite con las mismas
+herramientas y el mismo criterio**. Sin esto, la comparación es anecdótica.
+
+---
+
+## Etapa 3 — Portar el agente a BeeAI
+
+**Pista B. Depende de:** nada de infraestructura. Se puede hacer hoy.
+
+El Claude Agent SDK no se puede apuntar a Granite: `hay_credenciales()` acepta Anthropic,
+Bedrock, Vertex y Foundry, y no hay `base_url`. Usar un modelo abierto significa un segundo
+runtime, no un ajuste de configuración.
+
+La buena noticia: **`datos_f1.py` es MCP, y MCP es estándar.** BeeAI es nativo de MCP, así
+que las 5 herramientas se montan sin tocar una línea. Lo único que se reescribe es el bucle
+del agente, unas 100 líneas.
+
+- [ ] `agente_beeai.py` al lado de `agente.py`, sin borrar nada.
+- [ ] Montar `datos_f1.py` por MCP. Verificar que las 5 herramientas aparezcan.
+- [ ] Primer backend: **GitHub Models**, que es gratis, compatible con OpenAI y no necesita
+      servidor. Sirve para validar el port antes de que exista infraestructura.
+- [ ] El system prompt de `agente.py` se reusa tal cual. Si hay que cambiarlo mucho para que
+      un modelo abierto lo siga, eso es un hallazgo y va al informe.
+
+**Riesgo conocido:** los límites de tokens por petición de GitHub Models son restrictivos, y
+los resultados de tus herramientas llegan a 40.000 caracteres (unos 10.000 tokens). Si
+choca, bajar `MAX_CARACTERES` para esta prueba o pasar directo a Oracle.
+
+---
+
+## Etapa 4 — BeeAI contra Granite en Oracle
+
+**Depende de:** etapas 0 (que haya pasado), 2 y 3.
+
+- [ ] Túnel SSH desde el Mac al puerto 11434 del servidor. **Nunca** exponer 11434 abierto:
+      Ollama no tiene autenticación y una IP pública es alguien más usando tu servidor.
+- [ ] Correr el set de evaluación contra Granite tiny.
+- [ ] Tabla comparativa contra Claude: turnos, tokens, costo, fidelidad.
+
+**Entregable:** la primera cifra honesta de qué puede y qué no puede un modelo de 7B con
+estas herramientas.
+
+**Expectativa, para no decepcionarse:** la misión tiene 6 pasos, 5 herramientas y decisiones
+de juicio ("la decisión es tuya, pero quedan escritas las dos cifras"). Un 7B va a fallar
+ahí. Eso no es un fracaso del plan, es el resultado que el experimento mide. Lo que sí debería
+hacer bien: ubicar la sesión, inspeccionar un endpoint, correr la tabla con dos umbrales,
+redactar la sección de reglas de limpieza, y el subagente verificador.
+
+---
+
+## Etapa 5 — Modal con vLLM y Granite small
+
+**Condicional:** solo si la etapa 0 dice que el ARM no alcanza, o la etapa 4 que tiny no
+alcanza.
+
+- [ ] Modal con `granite-4-h-small` (32B totales, 9B activos, Q4 ≈ 18 GB, contexto de
+      131.072). Entra en una GPU de 24 GB con margen.
+- [ ] Servir con **vLLM**, no con Ollama. Es el motor de producción y es el núcleo abierto
+      del stack de inferencia de IBM vía Red Hat.
+- [ ] Repetir el set de evaluación.
+
+**Por qué Modal y no una GPU dedicada:** da unos 30 dólares de crédito gratis **al mes**,
+cobra por segundo y escala a cero. El patrón de uso es por rachas: el agente corre una
+carrera, gasta minutos de GPU y se apaga. Una GPU dedicada cobra el tiempo inactivo, que es
+lo que mata el presupuesto.
+
+**Alternativa para el bloque grande:** Lightning AI da a estudiantes verificados una
+concesión única de hasta 80 horas de GPU. Al ser de una sola vez, úsala para las corridas
+finales que van al artículo, no para desarrollar.
+
+---
+
+## Etapa 6 — Temporada completa y caché en disco
+
+**Pista A. Es el entregable literal de la fase 1**, que pide una temporada, no una carrera.
+
+- [ ] `construir_temporada(year, tipo="Race")`.
+- [ ] Caché persistente en **SQLite** (viene en la stdlib, no agrega dependencia).
+- [ ] Carga incremental: no volver a pedir sesiones ya guardadas.
+
+Una temporada son unas 145 peticiones con el límite de 30 por minuto. Hoy cada corrida vuelve
+a pagar ese peaje porque la caché muere con el proceso.
+
+Comparte plomería con la etapa 1.2 (agrupar por stint) y habilita la 8.
+
+---
+
+## Etapa 7 — Costo neto de parada y contexto de tráfico
+
+**Pista A. Lo necesita el simulador de la fase 3.**
+
+- [ ] `costo_neto_de_parada(session_key)`. `lane_duration` **no** es el tiempo neto perdido
+      frente a quien no paró, y ese dato no está en la API. Generalizar a las 40 paradas lo
+      que el agente hizo a mano con un piloto en Hungría: comparar vuelta de entrada y de
+      salida contra el ritmo propio (21,5 s observados contra 22,1 s de `lane_duration`).
+- [ ] Distribución **aparte** para paradas bajo safety car o VSC: cuestan mucho menos.
+- [ ] Marcar tráfico con `intervals` y `position`: ¿había un carro a menos de 1,5 s adelante?
+- [ ] Modelar el ritmo de las vueltas de entrada, salida y calentamiento. **El undercut se
+      gana justo en las vueltas que hoy se excluyen.** Sin esto, el cálculo de undercut de la
+      fase 3 no se sostiene.
+
+---
+
+## Etapa 8 — Validación dejando carreras afuera
+
+**Pista A. Depende de:** las etapas 1 y 6.
+
+- [ ] `validar_por_carreras(session_keys[], modelo)`, con MAE por carrera contra la línea base.
+- [ ] Nunca partir vueltas de la misma carrera entre entrenamiento y prueba.
+- [ ] Regla adicional, que falta en el plan original: **al repetir la carrera X en el
+      dashboard, el modelo no puede haberse entrenado con la carrera X.** Si no, el backtest
+      y el resumen final salen mejores de lo que son.
+
+Mientras esto no exista, "mi modelo es mejor" no es verificable.
+
+---
+
+## Etapa 9 — Desplegar el agente en IBM Code Engine
+
+**Depende de:** las etapas 3 o 4.
+
+- [ ] Contenedor del agente BeeAI en Code Engine.
+- [ ] Capa siempre gratis: 100.000 segundos de vCPU, 200.000 GB-segundos y 100.000 peticiones
+      HTTP al mes. Son unas 27 horas de vCPU, suficientes.
+
+Funciona porque **el agente no necesita GPU**: la inferencia está afuera.
+
+**No provisionarlo antes de tener algo que desplegar:** tras 30 días sin actividad de
+desarrollo, las instancias con plan Lite se eliminan. Montarlo temprano solo arranca un reloj
+en contra.
+
+---
+
+## Etapa 10 — Contenido
+
+- [ ] **Medium, al terminar la etapa 8:** curvas de degradación por compuesto, con la
+      historia de cómo la cifra cambió al meter efectos fijos. Ese giro es lo que hace el
+      artículo bueno en vez de genérico.
+- [ ] **Medium o LinkedIn, al terminar la etapa 5:** el mismo servidor MCP bajo dos runtimes
+      de agente, uno comercial y uno de pesos abiertos autohospedado, con el mismo set de
+      evaluación midiendo costo y fidelidad.
+- [ ] **LinkedIn, al terminar la fase 4:** video del modo repetición.
+
+---
+
+## Etapa 11 — Después
+
+- [ ] **IBM Docling** para el RAG del reglamento deportivo y técnico de la FIA (fase 5B).
+      Procesa PDF con tablas preservando la estructura, es de IBM y está en la Linux
+      Foundation.
+- [ ] **watsonx.ai** como backend alterno de Granite, para tener la experiencia de la
+      plataforma. Ojo con el cupo: una corrida completa puede gastar entre 300.000 y 600.000
+      tokens de entrada, y el nivel gratuito ronda los 300.000 al mes. No sirve para correr
+      la misión, sí para conocer la plataforma.
+- [ ] **LiteLLM** como puerta de enlace, cuando ya haya dos o tres destinos que valga la pena
+      enrutar. Antes de eso es complejidad sin beneficio.
+- [ ] Fases 3, 4 y 5 del plan original: simulador, dashboard, C#/.NET.
+- [ ] Del simulador: evaluar **programación dinámica / MDP** además del Monte Carlo. Da una
+      política ("qué hacer en cada estado") en vez de un ranking de estrategias fijas, y
+      responde de forma natural a "¿y si sale safety car en la vuelta 30?".
+
+---
+
+## Dónde entra cada herramienta de IBM, y por qué importa
+
+| Herramienta | Etapa | Por qué cuenta |
+|---|---|---|
+| **BeeAI** | 3, 4 | Nacido en IBM, gobernado por la Linux Foundation, nativo de MCP y A2A. Es la pieza de IBM que de verdad se usa fuera de IBM. |
+| **Granite 4** | 0, 4, 5 | Modelos de pesos abiertos de IBM, con tool calling mejorado y arquitectura híbrida Mamba-2 que reduce mucho la RAM en contextos largos. |
+| **vLLM** (Red Hat) | 5 | Red Hat es de IBM. Red Hat AI Inference Server es vLLM endurecido. Aprender vLLM es aprender el núcleo del stack de inferencia de IBM, sin pagar OpenShift. |
+| **IBM Code Engine** | 9 | Despliegue serverless real en IBM Cloud, con capa siempre gratis. |
+| **watsonx.ai** | 11 | La plataforma comercial. Vale conocerla, no construir sobre ella con cupo gratuito. |
+| **Docling** | 11 | El RAG del reglamento FIA. De IBM, Linux Foundation. |
+
+Lo que **no** se va a usar ahora: OpenShift AI, Kubernetes, watsonx Orchestrate. Son
+productos empresariales con costo y curva alta, no aportan a un proyecto personal y no es
+donde se evalúa a un candidato junior.
+
+---
+
+## Riesgos
+
+| Riesgo | Mitigación |
+|---|---|
+| El prefill en ARM hace inusable a Oracle | Es la etapa 0. Se mide antes de construir. |
+| Granite tiny no sostiene la misión de 6 pasos | Esperado. El set de evaluación lo cuantifica en vez de adivinarlo. |
+| La cifra de degradación cambia y hay que rehacer cosas | Por eso la etapa 1 va antes de la 2. |
+| Los cupos gratuitos cambian sin aviso | Oracle ya redujo el suyo a la mitad en junio de 2026 sin anuncio. Confirmar límites en consola, no en guías. |
+| OpenF1 tiene huecos en carreras viejas | Documentar qué carreras vienen incompletas (ya está en el plan de la fase 1). |
+| Dispersión: 5 fases, 4 stacks, dos pistas | Las etapas 0 a 4 son el camino corto a algo demostrable. Nada de la fase 3 o 4 antes de cerrarlas. |
+
+## Reglas que no cambian
+
+- Todo en español de Colombia: código, comentarios e informes.
+- Cálculo pesado dentro de las herramientas MCP, no en el prompt.
+- Las descripciones de las herramientas son prompt: cambiarlas cambia el comportamiento.
+- No volver a pedir a la API lo que ya se pidió.
+- Lo que se mide es pérdida de ritmo por edad del neumático, no desgaste físico.
+- Cuando cambien números o decisiones, actualizar este archivo y `CLAUDE.md`.
