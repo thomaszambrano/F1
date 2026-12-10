@@ -60,6 +60,7 @@ Informes completos en [`salidas/`](salidas/), trazas de las dos corridas en
 
 ```bash
 uv sync
+docker compose -f scripts/docker-compose.redis.yml up -d   # caché en RAM (opcional)
 uv run agente.py mision_degradacion.md      # corrida completa del agente
 ```
 
@@ -69,10 +70,12 @@ Para facturar contra una API key, copia `.env.example` a `.env` y pon `ANTHROPIC
 Para probar las herramientas sin gastar tokens de modelo:
 
 ```bash
-uv run datos_f1.py                                        # lista las 5 herramientas
+uv run datos_f1.py                                        # lista las 6 herramientas
 uv run datos_f1.py ver tabla_vueltas                      # esquema de una herramienta
 uv run datos_f1.py buscar_sesiones year=2024 circuito=Monza tipo=Race
 uv run datos_f1.py tabla_vueltas session_key=9515
+uv run datos_f1.py construir_temporada year=2024          # temporada completa (~5 min la 1ª vez)
+uv run cache.py estado                                    # qué hay en la caché y si toca disco
 ```
 
 Para analizar otra carrera **solo se cambia la línea `CARRERA:`** de `mision_degradacion.md`.
@@ -81,13 +84,14 @@ Para analizar otra carrera **solo se cambia la línea `CARRERA:`** de `mision_de
 
 | Archivo | Qué contiene |
 |---|---|
-| `datos_f1.py` | Servidor MCP en proceso: 5 herramientas. **Cómo** se consultan los datos y se calcula. |
+| `datos_f1.py` | Servidor MCP en proceso: 6 herramientas. **Cómo** se consultan los datos y se calcula. |
 | `agente.py` | System prompt y bucle del agente. **Cómo** trabaja un analista. |
 | `mision_degradacion.md` | **Qué** se investiga en este caso. |
 | `comun.py` | Utilidades: respuesta MCP, errores, nombres de archivo, modo prueba. |
+| `cache.py` | Caché de OpenF1 en **Redis, solo en RAM**, con respaldo en memoria si Redis no está. |
 
-Las 5 herramientas: `buscar_sesiones`, `consultar_openf1`, `exportar_openf1_csv`,
-`tabla_vueltas`, `degradacion_por_compuesto`.
+Las 6 herramientas: `buscar_sesiones`, `consultar_openf1`, `exportar_openf1_csv`,
+`tabla_vueltas`, `construir_temporada`, `degradacion_por_compuesto`.
 
 El agente corre **sin Bash y sin ejecutar código**: solo `Read`, `Write`, `Edit` y las
 herramientas MCP. Por eso todo el cálculo (unir 5 endpoints, 7 reglas de exclusión, mínimos
@@ -99,7 +103,11 @@ está en [`CLAUDE.md`](CLAUDE.md), que Claude Code lee automáticamente al abrir
 
 ## Qué falta
 
-Por orden: temporada completa con caché en disco, degradación multicarrera con efectos fijos
+La temporada 2024 completa ya está (24 carreras, 26.629 vueltas, 19.438 limpias) y la caché vive
+en Redis en RAM, así que la segunda corrida de cualquier carrera no le pide nada a OpenF1.
+
+
+Por orden: degradación multicarrera con efectos fijos
 por carrera (lo único que rompe de verdad la colinealidad combustible/neumático, y lo que
 permitiría recuperar la cifra pura de Imola imponiendo un coeficiente identificado fuera de esa
 carrera), costo neto de parada, contexto de tráfico y validación dejando carreras afuera.

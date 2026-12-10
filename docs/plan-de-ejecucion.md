@@ -27,8 +27,8 @@ Este plan ordena las dos cosas en un solo camino y dice qué bloquea a qué.
 | Servidor MCP `datos_f1.py`, 5 herramientas | Funciona |
 | Agente con Claude Agent SDK | Funciona, 2 corridas completas |
 | Imola 2024 y Hungaroring 2024 | Auditadas; informes en `salidas/` con las cifras viejas, a regenerar |
-| Tabla de vueltas limpias | Por carrera, no por temporada |
-| Caché | En memoria, muere con el proceso |
+| Tabla de vueltas limpias | **Por temporada (etapa 6): 2024 completa en `salidas/`** |
+| Caché | **Redis en RAM (etapa 6): sobrevive entre corridas, no toca disco** |
 | Estimador de degradación | **Arreglado (etapa 1): efectos fijos por piloto, error estándar, control por stint** |
 | Costo neto de parada | No existe (solo `lane_duration`) |
 | Contexto de tráfico | No existe |
@@ -47,6 +47,14 @@ el diff de una etapa se pueda revisar sin el ruido de las otras.
 | `main` | — | El commit inicial. Sin tocar. |
 | `etapa-1-estimador-efectos-fijos` | 1 (Pista A) | El estimador con efectos fijos por piloto, error estándar, el control por stint, y las cifras revisadas en `CLAUDE.md` y `README.md`. |
 | `etapa-0-granite-oracle` | 0 (Pista B) | `scripts/` (compose de Ollama y `medir_ollama.py`) y el paso a paso de Oracle. Apilada sobre la de etapa 1. |
+| `etapa-6-temporada-y-cache` | 6 (Pista A) | `cache.py` (Redis en RAM), el limitador de 3/s y 30/min, `construir_temporada` y la temporada 2024. Apilada sobre la de etapa 0. |
+
+**Por qué la de etapa 6 también está apilada, aunque el plan la declaraba independiente:** la
+etapa 0 está en curso y sus archivos (`scripts/docker-compose.granite.yml` y el paso a paso de
+Oracle) tienen que seguir en la carpeta de trabajo mientras se monta la instancia. Sacar la
+etapa 6 de `main` los habría hecho desaparecer del checkout a mitad de ese trabajo. El código
+de la etapa 6 no depende de la 0 ni de la 1: si alguna vez hay que aislarla, su diff contra
+`etapa-0-granite-oracle` es exactamente la etapa 6.
 
 **Por qué la de etapa 0 está apilada y no sale de `main`:** este archivo lo tocan las dos
 etapas. Sacarlas las dos de `main` obligaría a duplicarlo o a perder las ediciones de una.
@@ -281,18 +289,68 @@ finales que van al artículo, no para desarrollar.
 
 ---
 
-## Etapa 6 — Temporada completa y caché en disco
+## Etapa 6 — Temporada completa y caché en RAM ✅ TERMINADA (10 dic 2026)
 
-**Pista A. Es el entregable literal de la fase 1**, que pide una temporada, no una carrera.
+**Pista A. Era el entregable literal de la fase 1**, que pide una temporada, no una carrera.
+**Habilita** la etapa 8 y la degradación multicarrera.
 
-- [ ] `construir_temporada(year, tipo="Race")`.
-- [ ] Caché persistente en **SQLite** (viene en la stdlib, no agrega dependencia).
-- [ ] Carga incremental: no volver a pedir sesiones ya guardadas.
+- [x] `construir_temporada(year, tipo?, umbral_ritmo?, max_carreras?, desde?, csv_por_carrera?)`.
+      Le aplica a cada carrera el mismo cruce y las mismas 7 exclusiones de `tabla_vueltas`, y
+      escribe **un CSV con la temporada entera** —con `year`, `circuito` y `fecha` en cada fila,
+      que es lo que habilita el efecto fijo por carrera— más un CSV índice de una fila por
+      carrera.
+- [x] **Caché en Redis, solo en RAM**, no en SQLite en disco: decisión cambiada respecto a lo
+      que decía este plan, a pedido explícito de no guardar nada en disco. `cache.py` +
+      `scripts/docker-compose.redis.yml` (`--save "" --appendonly no`, sin volumen, puerto atado
+      a `127.0.0.1`). JSON con gzip por encima de 8 KB: **la temporada 2024 completa ocupa
+      2,64 MB de RAM** en 169 llaves. `uv run cache.py estado` reporta si Redis está escribiendo
+      en disco, porque por defecto sí lo hace y conviene poder verificar que quedó apagado.
+- [x] Carga incremental: la caché no vence para datos de carreras pasadas (una vuelta de 2024 no
+      cambia nunca) y vence a las 24 h para `sessions`/`meetings`, que sí crecen en una temporada
+      en curso.
+- [x] Degradación elegante: si Redis no está levantado, el servidor MCP avisa una vez por stderr
+      y sigue con la caché en memoria del proceso. Ninguna herramienta falla por falta de caché.
+- [x] `Limitador` de peticiones, que no existía.
 
-Una temporada son unas 145 peticiones con el límite de 30 por minuto. Hoy cada corrida vuelve
-a pagar ese peaje porque la caché muere con el proceso.
+### Lo que la temporada 2024 enseñó
 
-Comparte plomería con la etapa 1.2 (agrupar por stint) y habilita la 8.
+| | |
+|---|---|
+| Carreras | 24 de 24, ninguna saltada |
+| Vueltas | 26.629 totales · **19.438 limpias (73,0 %)** |
+| CSV | 3,1 MB (`f1_temporada_2024_Race_vueltas.csv`) + índice de 3,2 KB |
+| Primera corrida | ~7 min (169 peticiones) · **Segunda: 0,8 s y 0 peticiones** |
+
+Imola da 1.239/1.142 (92,2 %) y Hungaroring 1.356/1.204 (88,8 %): **idéntico** a lo auditado a
+mano en noviembre, así que la herramienta de temporada no cambió la de carrera.
+
+**Hallazgo 1 — el tope de OpenF1 muerde antes de 30/minuto.** Con el limitador en exactamente
+30/minuto, la primera corrida perdió **8 carreras seguidas** (Miami → Hungaroring) por 429 tras
+unos cinco minutos pegado al techo. Quedó en **24/minuto y 2/segundo**, más reintento con espera
+de 25 y 50 s. La segunda corrida completó las 24 carreras con **0 reintentos**, y las 16 ya
+bajadas salieron de la caché: 55 peticiones nuevas en vez de 169. Ese es exactamente el valor de
+la caché, medido.
+
+**Hallazgo 2 — ya hay datos de lluvia, que este plan daba por inexistentes.** Interlagos y otra
+carrera aportan **715 vueltas limpias de INTERMEDIATE**, en las dos con combustible
+identificable. Interlagos además es el caso extremo de cobertura: 59,9 % de vueltas limpias, 27
+neutralizadas, y **el único compuesto que sobrevive al filtro es el INTERMEDIATE**.
+
+**Hallazgo 3 — cuántas carreras sirven de verdad para separar combustible de desgaste.** Es la
+condición que hizo que Imola no fuera estimable, y ahora está contada para toda la temporada:
+
+| Compuesto | Vueltas limpias | Carreras | Con combustible identificable |
+|---|---|---|---|
+| HARD | 10.816 | 21 | **11** |
+| MEDIUM | 6.576 | 20 | **12** |
+| SOFT | 1.331 | 19 | **8** |
+| INTERMEDIATE | 715 | 2 | 2 |
+
+O sea: la mitad del calendario no permite separar los dos efectos **por sí sola**, pero 11 y 12
+carreras sí, y ese es el material que necesita la degradación multicarrera para imponer un
+coeficiente de combustible identificado fuera de la carrera que se esté midiendo —lo que
+permitiría recuperar la cifra pura de Imola. **El SOFT deja de ser el problema que era:** 1.331
+vueltas limpias en 19 carreras, contra las 11 vueltas de Imola que no daban para concluir nada.
 
 ---
 
