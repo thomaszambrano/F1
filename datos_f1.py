@@ -32,6 +32,8 @@ import asyncio
 import csv
 import statistics
 import sys
+import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +41,7 @@ import httpx
 from claude_agent_sdk import ToolAnnotations, create_sdk_mcp_server, tool
 
 # Reutilizamos las utilidades del otro servidor para no duplicarlas.
+from cache import CACHE
 from comun import CARPETA_SALIDAS, ErrorDatos, error, nombre_archivo_seguro, ok
 
 URL_BASE = "https://api.openf1.org/v1"
@@ -53,7 +56,16 @@ MAX_FILAS = 200          # filas crudas que el agente puede "leer" de una vez
 UMBRAL_RITMO = 1.07      # vuelta más lenta que 107% del mejor ritmo del piloto = no sirve para medir desgaste
 MIN_VUELTAS_COMPUESTO = 5  # vueltas mínimas de un piloto con un compuesto para estimarle una pendiente
 
-_CACHE: dict[str, list[dict[str, Any]]] = {}  # el plan gratuito es de 30 peticiones/minuto
+# La caché vive en Redis (ver cache.py): sobrevive entre corridas del agente, que es lo que
+# vuelve viable pedir una temporada completa con un tope de 30 peticiones por minuto.
+# OpenF1 documenta 3 peticiones/segundo y 30/minuto, pero correr PEGADO a ese techo durante
+# cinco minutos seguidos devuelve 429: en la primera temporada completa (10 dic 2026) se cayeron
+# 8 de 24 carreras seguidas con el limitador en 30/minuto. Se deja margen y, por si acaso, hay
+# reintento con espera abajo en _pedir.
+PETICIONES_POR_SEGUNDO = 2
+PETICIONES_POR_MINUTO = 24
+REINTENTOS_429 = 2           # cuántas veces reintentar tras un 429
+ESPERA_429 = 25.0            # segundos de espera antes del primer reintento (se duplica)
 
 SOLO_LECTURA = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 ESCRIBE = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True)
@@ -74,6 +86,44 @@ def _validar(endpoint: Any, filtros: Any) -> tuple[str, str]:
     return nombre, consulta
 
 
+class Limitador:
+    """Respeta los límites de OpenF1 (3 peticiones/segundo, 30/minuto) sin tener que pensarlo.
+
+    Solo cuenta peticiones que SALEN a la red: un acierto de caché no gasta cuota. Por eso una
+    temporada ya cacheada se arma en segundos y la primera vez tarda unos cinco minutos.
+    """
+
+    def __init__(self, por_segundo: int = PETICIONES_POR_SEGUNDO, por_minuto: int = PETICIONES_POR_MINUTO):
+        self.por_segundo, self.por_minuto = por_segundo, por_minuto
+        self._marcas: deque[float] = deque()
+        self._candado = asyncio.Lock()
+        self.peticiones = 0
+        self.segundos_esperados = 0.0
+        self.reintentos_429 = 0
+
+    async def esperar(self) -> None:
+        async with self._candado:
+            while True:
+                ahora = time.monotonic()
+                while self._marcas and ahora - self._marcas[0] > 60:
+                    self._marcas.popleft()
+                ultimo_segundo = sum(1 for m in self._marcas if ahora - m < 1)
+                espera = 0.0
+                if ultimo_segundo >= self.por_segundo:
+                    espera = 1.0 - (ahora - self._marcas[-self.por_segundo])
+                if len(self._marcas) >= self.por_minuto:
+                    espera = max(espera, 60.0 - (ahora - self._marcas[0]))
+                if espera <= 0:
+                    self._marcas.append(ahora)
+                    self.peticiones += 1
+                    return
+                self.segundos_esperados += espera
+                await asyncio.sleep(espera + 0.01)
+
+
+LIMITADOR = Limitador()
+
+
 async def _pedir(endpoint: str, filtros: str, csv_plano: bool = False, timeout: float = 90.0):
     """GET a OpenF1. Devuelve una lista de filas (o el texto CSV). Lanza ErrorDatos legible."""
     url = f"{URL_BASE}/{endpoint}"
@@ -81,22 +131,37 @@ async def _pedir(endpoint: str, filtros: str, csv_plano: bool = False, timeout: 
         url += f"?{filtros}"
     if csv_plano:
         url += ("&" if filtros else "?") + "csv=true"
-    if not csv_plano and url in _CACHE:
-        return _CACHE[url]
-    try:
-        async with httpx.AsyncClient(
-            timeout=timeout, headers={"User-Agent": "taller-agentes-f1/1.0"}, follow_redirects=True
-        ) as cliente:
-            respuesta = await cliente.get(url)
-    except httpx.TimeoutException:
-        raise ErrorDatos("OpenF1 tardó demasiado. Filtra por session_key y, si hace falta, por driver_number.")
-    except httpx.HTTPError as e:
-        raise ErrorDatos(f"No se pudo conectar a OpenF1 ({type(e).__name__}).")
+    clave = f"{endpoint}?{filtros}" if filtros else endpoint
+    if not csv_plano:
+        guardadas = await CACHE.obtener(clave)
+        if guardadas is not None:
+            return guardadas
+    espera = ESPERA_429
+    for intento in range(REINTENTOS_429 + 1):
+        await LIMITADOR.esperar()
+        try:
+            async with httpx.AsyncClient(
+                timeout=timeout, headers={"User-Agent": "taller-agentes-f1/1.0"}, follow_redirects=True
+            ) as cliente:
+                respuesta = await cliente.get(url)
+        except httpx.TimeoutException:
+            raise ErrorDatos("OpenF1 tardó demasiado. Filtra por session_key y, si hace falta, por driver_number.")
+        except httpx.HTTPError as e:
+            raise ErrorDatos(f"No se pudo conectar a OpenF1 ({type(e).__name__}).")
+        # Un 429 no es un error del agente: es cuota. Se espera y se reintenta, porque perder
+        # una carrera a mitad de una temporada obliga a repetir el peaje entero.
+        if respuesta.status_code != 429 or intento == REINTENTOS_429:
+            break
+        LIMITADOR.reintentos_429 += 1
+        print(f"[openf1] 429 en {endpoint}: espero {espera:.0f} s y reintento", file=sys.stderr, flush=True)
+        await asyncio.sleep(espera)
+        espera *= 2
 
     if respuesta.status_code == 429:
         raise ErrorDatos(
-            "Límite de peticiones de OpenF1 (3 por segundo, 30 por minuto en el plan gratuito). "
-            "Espera unos segundos y evita repetir consultas que ya hiciste."
+            f"Límite de peticiones de OpenF1 tras {REINTENTOS_429} reintentos. El tope documentado es "
+            "3 por segundo y 30 por minuto, pero en la práctica se activa antes. Espera un minuto y "
+            "vuelve a llamar: lo ya descargado sale de la caché y no se vuelve a pedir."
         )
     if respuesta.status_code == 422:
         raise ErrorDatos(f"OpenF1 rechazó los filtros: {respuesta.text[:300]}. Revisa los nombres de los campos.")
@@ -111,7 +176,7 @@ async def _pedir(endpoint: str, filtros: str, csv_plano: bool = False, timeout: 
         raise ErrorDatos("OpenF1 no devolvió JSON válido.")
     if not isinstance(filas, list):
         raise ErrorDatos(f"Respuesta inesperada de OpenF1: {str(filas)[:200]}")
-    _CACHE[url] = filas
+    await CACHE.guardar(clave, filas, endpoint)
     return filas
 
 
@@ -958,12 +1023,249 @@ async def degradacion_por_compuesto(args: dict[str, Any]) -> dict[str, Any]:
 # =========================================================================== #
 
 
+COLUMNAS_TEMPORADA = ["year", "circuito", "fecha"] + COLUMNAS_VUELTAS
+
+COLUMNAS_INDICE_TEMPORADA = [
+    "orden", "session_key", "year", "fecha", "pais", "circuito", "location", "tipo",
+    "vueltas_de_carrera", "vueltas_totales", "vueltas_limpias", "porcentaje_limpias",
+    "pilotos", "paradas", "mediana_lane_duration_seg", "compuestos", "lluvia", "nota",
+]
+
+
+@tool(
+    "construir_temporada",
+    "Construye la TABLA DE VUELTAS LIMPIAS DE UNA TEMPORADA COMPLETA: busca todas las "
+    "carreras del año, le aplica a cada una el mismo cruce y las mismas 7 reglas de "
+    "exclusión que tabla_vueltas, y escribe UN solo CSV con todas las vueltas de todas las "
+    "carreras (con year, circuito y fecha en cada fila, que es lo que permite meter un "
+    "efecto fijo por carrera) más un CSV índice con una fila por carrera. Devuelve el "
+    "resumen por carrera, los totales por compuesto y —clave para medir degradación con "
+    "varias carreras— en cuántas carreras el efecto del combustible es IDENTIFICABLE por "
+    "compuesto, es decir dónde algún piloto hizo dos o más stints del mismo compuesto. "
+    "Primera corrida: unos 5 minutos (una temporada son ~145 peticiones y el tope son 30 "
+    "por minuto). Las siguientes salen de la caché en segundos; si se corta a medio camino, "
+    "vuelve a llamarla y lo ya descargado no se vuelve a pedir. Usa max_carreras para una "
+    "prueba corta.",
+    {
+        "type": "object",
+        "properties": {
+            "year": {"type": "integer", "description": "Temporada, ej. 2024 (OpenF1 gratuito: desde 2023)"},
+            "tipo": {"type": "string", "description": "session_name: 'Race' (por defecto) o 'Sprint'"},
+            "umbral_ritmo": {"type": "number", "minimum": 1.0, "maximum": 1.5, "description": "Tolerancia de ritmo, por defecto 1.07"},
+            "max_carreras": {"type": "integer", "minimum": 1, "description": "Tope de carreras a procesar (para probar sin bajar la temporada entera)"},
+            "desde": {"type": "integer", "minimum": 1, "description": "Empezar en la carrera N del calendario (1 = la primera)"},
+            "csv_por_carrera": {"type": "boolean", "description": "Además del CSV de la temporada, uno por carrera (por defecto no)"},
+            "nombre_archivo": {"type": "string", "description": "Base de los CSV sin extensión (por defecto f1_temporada_<año>)"},
+        },
+        "required": ["year"],
+    },
+    annotations=ESCRIBE,
+)
+async def construir_temporada(args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        year = int(args["year"])
+    except (KeyError, TypeError, ValueError):
+        return error("year debe ser un número entero, ej. 2024 (OpenF1 gratuito tiene de 2023 en adelante).")
+    umbral = float(args.get("umbral_ritmo") or UMBRAL_RITMO)
+    tipo = str(args.get("tipo") or "Race").strip()
+    desde = max(1, int(args.get("desde") or 1))
+    tope = int(args.get("max_carreras") or 0)
+
+    antes = dict(CACHE.resumen())
+    try:
+        sesiones = await _pedir("sessions", f"year={year}&session_name={tipo.replace(' ', '%20')}")
+    except ErrorDatos as e:
+        return error(str(e))
+    sesiones = [s for s in sesiones if not s.get("is_cancelled")]
+    sesiones.sort(key=lambda s: str(s.get("date_start") or ""))
+    if not sesiones:
+        return error(f"OpenF1 no tiene sesiones '{tipo}' de {year}. Revisa el año (gratuito: 2023+) y el tipo.")
+
+    seleccion = sesiones[desde - 1:]
+    if tope:
+        seleccion = seleccion[:tope]
+    if not seleccion:
+        return error(f"'desde={desde}' se sale del calendario: {year} tiene {len(sesiones)} carreras de tipo {tipo}.")
+
+    todas: list[dict[str, Any]] = []
+    indice: list[dict[str, Any]] = []
+    saltadas: list[dict[str, Any]] = []
+    por_compuesto: dict[str, dict[str, Any]] = {}
+
+    for posicion, s in enumerate(seleccion, start=desde):
+        clave = s.get("session_key")
+        etiqueta = f"{s.get('circuit_short_name') or s.get('location')} ({str(s.get('date_start'))[:10]})"
+        print(f"[temporada] {posicion}/{len(sesiones)} {etiqueta} …", file=sys.stderr, flush=True)
+        try:
+            sesion, filas = await _construir_vueltas(int(clave), umbral)
+        except (ErrorDatos, TypeError, ValueError) as e:
+            saltadas.append({"session_key": clave, "carrera": etiqueta, "motivo": str(e)[:200]})
+            continue
+
+        circuito = sesion.get("circuit_short_name") or sesion.get("location")
+        fecha = str(sesion.get("date_start"))[:10]
+        for f in filas:
+            f["year"], f["circuito"], f["fecha"] = sesion.get("year"), circuito, fecha
+        todas.extend(filas)
+
+        limpias = [f for f in filas if f["limpia"]]
+        # Stints por par piloto-compuesto: con dos o más, la variación ENTRE stints del mismo
+        # piloto identifica el efecto del combustible. Con uno solo, no es separable del desgaste.
+        stints_por_par: dict[tuple[Any, Any], set[Any]] = {}
+        for f in limpias:
+            stints_por_par.setdefault((f["driver_number"], f["compound"]), set()).add(f["stint_number"])
+        compuestos_aqui: dict[str, int] = {}
+        for f in limpias:
+            compuestos_aqui[f["compound"]] = compuestos_aqui.get(f["compound"], 0) + 1
+        for compuesto, vueltas in compuestos_aqui.items():
+            acumulado = por_compuesto.setdefault(
+                compuesto,
+                {"vueltas_limpias": 0, "carreras": 0, "carreras_con_combustible_identificable": 0, "circuitos": []},
+            )
+            acumulado["vueltas_limpias"] += vueltas
+            acumulado["carreras"] += 1
+            identificable = any(
+                len(st) >= 2 for (_, c), st in stints_por_par.items() if c == compuesto
+            )
+            if identificable:
+                acumulado["carreras_con_combustible_identificable"] += 1
+            else:
+                acumulado["circuitos"].append(f"{circuito} (sin 2º stint)")
+
+        duraciones = [p.get("lane_duration") for p in sesion["paradas"] if isinstance(p.get("lane_duration"), (int, float))]
+        try:
+            clima = await _pedir("weather", f"session_key={sesion['session_key']}")
+        except ErrorDatos:
+            clima = []
+        nota = []
+        porcentaje = round(100 * len(limpias) / len(filas), 1) if filas else 0.0
+        if porcentaje < 60:
+            nota.append("cobertura baja")
+        if any(c.get("rainfall") for c in clima):
+            nota.append("lluvia")
+        if len(sesion["neutralizadas"]) > 10:
+            nota.append(f"{len(sesion['neutralizadas'])} vueltas neutralizadas")
+
+        fila_indice = {
+            "orden": posicion,
+            "session_key": sesion.get("session_key"),
+            "year": sesion.get("year"),
+            "fecha": fecha,
+            "pais": sesion.get("country_name"),
+            "circuito": circuito,
+            "location": sesion.get("location"),
+            "tipo": sesion.get("session_name"),
+            "vueltas_de_carrera": sesion["ultima_vuelta"],
+            "vueltas_totales": len(filas),
+            "vueltas_limpias": len(limpias),
+            "porcentaje_limpias": porcentaje,
+            "pilotos": len({f["driver_number"] for f in filas}),
+            "paradas": len(sesion["paradas"]),
+            "mediana_lane_duration_seg": _redondear(statistics.median(duraciones)) if duraciones else None,
+            "compuestos": "|".join(f"{c}:{n}" for c, n in sorted(compuestos_aqui.items(), key=lambda kv: -kv[1])),
+            "lluvia": any(c.get("rainfall") for c in clima),
+            "nota": ", ".join(nota),
+        }
+        indice.append(fila_indice)
+        if args.get("csv_por_carrera"):
+            _escribir_csv(f"f1_{circuito}_{year}_vueltas", filas, COLUMNAS_VUELTAS)
+
+    if not indice:
+        return error(
+            "Ninguna carrera se pudo construir. Motivos: "
+            + "; ".join(f"{s['carrera']}: {s['motivo']}" for s in saltadas[:5])
+        )
+
+    base = nombre_archivo_seguro(args.get("nombre_archivo") or f"f1_temporada_{year}_{tipo}")
+    archivo_vueltas = _escribir_csv(f"{base}_vueltas", todas, COLUMNAS_TEMPORADA)
+    archivo_indice = _escribir_csv(f"{base}_carreras", indice, COLUMNAS_INDICE_TEMPORADA)
+
+    limpias_total = sum(f["vueltas_limpias"] for f in indice)
+    ahora = CACHE.resumen()
+    advertencias = []
+    if saltadas:
+        advertencias.append(
+            f"{len(saltadas)} sesiones sin datos usables en OpenF1: "
+            + "; ".join(f"{s['carrera']}" for s in saltadas[:6])
+        )
+    if len(indice) < len(sesiones):
+        siguiente = desde + len(seleccion)
+        falta_cola = siguiente <= len(sesiones)
+        advertencias.append(
+            f"Se procesaron {len(indice)} de {len(sesiones)} carreras del calendario"
+            + (f"; quedan sin empezar de la {siguiente} en adelante (desde={siguiente})" if falta_cola else "")
+            + (
+                f"; {len(saltadas)} se cayeron a mitad de camino. Vuelve a llamar la herramienta IGUAL "
+                f"(mismos argumentos): las {len(indice)} que ya salieron vienen de la caché sin pedirle "
+                f"nada a OpenF1, así que solo se reintentan las que faltan."
+                if saltadas else "."
+            )
+        )
+    for compuesto, datos in por_compuesto.items():
+        if datos["carreras_con_combustible_identificable"] == 0:
+            n = datos["carreras"]
+            advertencias.append(
+                f"{compuesto}: en ninguna de las {n} {'carrera' if n == 1 else 'carreras'} procesadas "
+                f"hay un piloto con dos stints del compuesto. Juntando SOLO estas carreras, el efecto "
+                f"del combustible no es identificable y la degradación pura del compuesto no es "
+                f"estimable; hace falta alguna carrera donde sí se repita el compuesto."
+            )
+    if "mojado" not in "".join(advertencias) and not any(f["lluvia"] for f in indice):
+        advertencias.append("Ninguna carrera con lluvia: la línea base solo vale para seco.")
+
+    return ok(
+        {
+            "temporada": {
+                "year": year,
+                "tipo": tipo,
+                "carreras_en_el_calendario": len(sesiones),
+                "carreras_procesadas": len(indice),
+                "rango": f"{indice[0]['circuito']} → {indice[-1]['circuito']}",
+                "umbral_ritmo_aplicado": umbral,
+            },
+            "totales": {
+                "vueltas_totales": len(todas),
+                "vueltas_limpias": limpias_total,
+                "porcentaje_limpias": round(100 * limpias_total / len(todas), 1) if todas else 0.0,
+                "pilotos_distintos": len({f["driver_number"] for f in todas}),
+            },
+            "por_compuesto": {
+                c: {
+                    "vueltas_limpias": d["vueltas_limpias"],
+                    "carreras": d["carreras"],
+                    "carreras_con_combustible_identificable": d["carreras_con_combustible_identificable"],
+                    "carreras_sin_segundo_stint": d["circuitos"][:8],
+                }
+                for c, d in sorted(por_compuesto.items(), key=lambda kv: -kv[1]["vueltas_limpias"])
+            },
+            "por_carrera": indice,
+            "sesiones_saltadas": saltadas,
+            "peticiones": {
+                "a_la_red": LIMITADOR.peticiones,
+                "segundos_esperando_el_limite": round(LIMITADOR.segundos_esperados, 1),
+                "reintentos_por_429": LIMITADOR.reintentos_429,
+                "servidas_por_cache": ahora["aciertos"] - antes["aciertos"],
+                "backend_cache": ahora["backend"],
+            },
+            "archivos": {"vueltas": archivo_vueltas, "indice_de_carreras": archivo_indice},
+            "advertencias": advertencias,
+        }
+    )
+
+
 def crear_servidor_f1():
     """👉 TALLER: si creas una herramienta nueva, defínela arriba con @tool y agrégala aquí."""
     return create_sdk_mcp_server(
         name="f1",
         version="1.0.0",
-        tools=[buscar_sesiones, consultar_openf1, exportar_openf1_csv, tabla_vueltas, degradacion_por_compuesto],
+        tools=[
+            buscar_sesiones,
+            consultar_openf1,
+            exportar_openf1_csv,
+            tabla_vueltas,
+            construir_temporada,
+            degradacion_por_compuesto,
+        ],
     )
 
 

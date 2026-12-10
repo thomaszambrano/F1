@@ -47,6 +47,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from cache import CACHE
 from comun import CARPETA_SALIDAS
 from datos_f1 import crear_servidor_f1
 
@@ -192,6 +193,13 @@ def hay_credenciales() -> bool:
 
 
 async def main() -> None:
+    try:
+        await _correr()
+    finally:
+        await CACHE.cerrar()  # la caché queda en Redis; la conexión de este proceso, no
+
+
+async def _correr() -> None:
     argumentos = [a for a in sys.argv[1:] if not a.startswith("--")]
     sin_chat = "--sin-chat" in sys.argv
     titulo, objetivo = elegir_mision(argumentos)

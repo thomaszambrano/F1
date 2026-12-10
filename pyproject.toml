@@ -8,4 +8,5 @@ dependencies = [
     "claude-agent-sdk>=0.2.172",
     "httpx>=0.27",
     "python-dotenv>=1.0",
+    "redis>=5.0",
 ]

@@ -25,6 +25,7 @@ tienen nada escrito.
 | `agente.py` | **CÓMO** trabaja un analista: system prompt, método, límites, formato de entregables. | Nada específico de una carrera. |
 | `mision_*.md` | **QUÉ** se investiga: pregunta, carrera, pasos, entregables del caso. | Para analizar otra carrera **solo se cambia la línea `CARRERA:`**. |
 | `comun.py` | Utilidades: respuesta MCP (`ok`/`error`), `ErrorDatos`, nombres de archivo, modo prueba. | |
+| `cache.py` | **DÓNDE** se guarda lo que ya se le pidió a OpenF1: Redis en RAM, con respaldo en memoria del proceso. | Si Redis no está, avisa una vez y sigue. Una herramienta no falla por falta de caché. |
 
 ### El límite de diseño más importante
 
@@ -38,13 +39,14 @@ Esto es deliberado, no una limitación pendiente de arreglar: el agente no puede
 número ni un método, y cada cifra del informe es trazable a una llamada de herramienta. Si en
 el futuro se le da Bash para explorar modelos de ML, se gana flexibilidad y se pierde eso.
 
-## Las 5 herramientas
+## Las 6 herramientas
 
 ```
 buscar_sesiones(year?, pais?, circuito?, tipo?)        → session_key (SIEMPRE primero)
 consultar_openf1(endpoint, filtros, limit?)            → filas crudas, máx. 200
 exportar_openf1_csv(endpoint, filtros, nombre_archivo) → CSV sin pasar por el contexto
 tabla_vueltas(session_key, nombre_archivo?, umbral_ritmo?)
+construir_temporada(year, tipo?, umbral_ritmo?, max_carreras?, desde?, csv_por_carrera?)
 degradacion_por_compuesto(session_key, umbral_ritmo?, min_vueltas?, nombre_archivo?)
 ```
 
@@ -58,6 +60,14 @@ degradacion_por_compuesto(session_key, umbral_ritmo?, min_vueltas?, nombre_archi
   **sesgo de composición** entre las dos, la pendiente de cada piloto y su mediana, un control
   interno con efectos fijos por stint, la curva de tiempo por edad, el sesgo del filtro
   `ritmo_atipico`, y los campos `concluyente`, `combustible_identificado` y `advertencia`.
+
+- `construir_temporada` le aplica `tabla_vueltas` a todas las carreras del año y escribe **un
+  CSV con la temporada entera** (con `year`, `circuito` y `fecha` en cada fila: eso es lo que
+  habilita el efecto fijo por carrera) más un CSV índice con una fila por carrera. Además
+  reporta, por compuesto, **en cuántas carreras el combustible es identificable** —o sea dónde
+  algún piloto hizo dos o más stints del mismo compuesto—, que es la condición que decide si la
+  degradación pura es estimable. Es resumible: `desde=N` y, si se corta, lo ya bajado sale de
+  la caché.
 
 Para probar cualquiera sin gastar tokens de modelo:
 
@@ -77,9 +87,17 @@ uv run datos_f1.py buscar_sesiones year=2024 circuito=Monza tipo=Race
 - **`lap_duration` puede venir vacío** (2 casos por carrera en las dos probadas).
 - Las columnas `segments_sector_*` son arrays de códigos de color; se descartan.
 - Filtros: query string con operadores, ej. `session_key=9515&lap_number>=10&lap_number<=23`.
-- Plan gratuito: **histórico desde 2023, 3 peticiones/segundo y 30/minuto**. Hay caché en
-  memoria por URL (`_CACHE`), pero **muere con el proceso**: cada corrida vuelve a pedir todo.
+- Plan gratuito: **histórico desde 2023, 3 peticiones/segundo y 30/minuto**. Los dos límites
+  los respeta solo `Limitador` (3/s y 30/min, contando únicamente lo que sale a la red), y la
+  caché vive en **Redis, solo en RAM** (`cache.py`): sobrevive entre corridas, así que una
+  temporada se baja una vez. Levantarlo:
+  `docker compose -f scripts/docker-compose.redis.yml up -d`; revisarlo: `uv run cache.py estado`.
 - Una carrera completa son ~1.250-1.350 filas de `laps` (~115-122 KB de CSV).
+- **El tope de 30 peticiones/minuto se activa ANTES de los 30.** Medido el 10 dic 2026: con el
+  limitador puesto en exactamente 30/minuto, una temporada completa perdió 8 carreras seguidas
+  por 429 (de Miami a Hungaroring) después de unos cinco minutos pegado al techo. El limitador
+  quedó en **24/minuto y 2/segundo**, y además `_pedir` reintenta dos veces ante un 429 con
+  espera de 25 y 50 segundos. Una temporada tarda ~7 minutos la primera vez; después, segundos.
 
 ## Metodología y reglas de no-conclusión
 
@@ -158,6 +176,33 @@ mediana 4,5 contra 12 de las limpias, o sea **son más jóvenes**, no neumático
 se queda como está; la preocupación queda cerrada con datos y documentada en el campo
 `sesgo_ritmo_atipico` de cada corrida.
 
+## La temporada 2024 completa (10 dic 2026, etapa 6)
+
+`construir_temporada year=2024` dejó en `salidas/` las **24 carreras**: 26.629 vueltas, **19.438
+limpias (73,0 %)**, 3,1 MB de CSV más un índice de una fila por carrera. Imola y Hungaroring
+salen con las mismas cifras auditadas a mano en noviembre (1.239/1.142 y 1.356/1.204), así que la
+herramienta de temporada no cambió la de carrera.
+
+Tres cosas que esto cambia respecto a lo escrito más arriba:
+
+| Compuesto | Vueltas limpias | Carreras | Carreras con combustible identificable |
+|---|---|---|---|
+| HARD | 10.816 | 21 | 11 |
+| MEDIUM | 6.576 | 20 | 12 |
+| SOFT | 1.331 | 19 | 8 |
+| INTERMEDIATE | 715 | 2 | 2 |
+
+1. **Ya hay datos de lluvia.** Las 715 vueltas de INTERMEDIATE (Interlagos y otra carrera, las
+   dos con combustible identificable) contradicen el "de INTERMEDIATE y WET no hay nada" de más
+   arriba. Interlagos es además el caso extremo de cobertura: 59,9 % de limpias, 27 vueltas
+   neutralizadas y el INTERMEDIATE como único compuesto que sobrevive al filtro.
+2. **El SOFT deja de ser el agujero.** 1.331 vueltas limpias en 19 carreras, contra las 11 de
+   Imola que no daban para concluir nada.
+3. **La mitad del calendario no separa combustible de desgaste por sí sola**, pero 11-12 carreras
+   sí. Eso es justo el material de `degradacion_multicarrera`: imponer un coeficiente de
+   combustible identificado FUERA de la carrera que se mide es lo que permitiría recuperar la
+   cifra pura de Imola, hoy no estimable.
+
 Entregables en `salidas/` (informes de 19-22 KB con 11 secciones cada uno) y las trazas
 completas de las dos corridas en `docs/corridas/`. El grafo del razonamiento del agente
 —qué decidió y en qué orden— está en `docs/razonamiento-del-agente.html`.
@@ -165,11 +210,19 @@ completas de las dos corridas en `docs/corridas/`. El grafo del razonamiento del
 ## Cómo correr
 
 ```bash
-uv sync                                          # instalar dependencias
+uv sync                                                          # instalar dependencias
+docker compose -f scripts/docker-compose.redis.yml up -d         # caché (opcional, muy recomendada)
 uv run agente.py mision_degradacion.md           # corrida completa (con chat de seguimiento)
 uv run agente.py mision_degradacion.md --sin-chat
 uv run agente.py degradacion                     # atajo
 ```
+
+**La caché es opcional pero cambia los tiempos.** Sin Redis, cada corrida vuelve a pedirle a
+OpenF1 todo lo que ya pidió la anterior; con Redis, una carrera ya vista se arma en menos de un
+segundo. Redis corre **solo en RAM** (`--save "" --appendonly no`, sin volumen): nada toca el
+disco, y el costo aceptado es que al reiniciar el contenedor la caché arranca vacía. Si no está
+levantado, el servidor MCP avisa una vez por stderr y sigue con la caché en memoria del proceso.
+Estado: `uv run cache.py estado` · vaciarla: `uv run cache.py vaciar`.
 
 **Autenticación:** no hace falta API key si ya iniciaste sesión con el CLI `claude` — el SDK
 hereda esa sesión del llavero del sistema, y el gasto va contra la suscripción (se ve en
@@ -182,10 +235,9 @@ US$0,793. Topes de seguridad: `MAX_TURNOS=40`, `PRESUPUESTO_USD=2`.
 
 ## Qué sigue, en orden de prioridad
 
-1. **Temporada en vez de carrera + caché en disco.** `construir_temporada(year, tipo="Race")`
-   y un caché persistente en SQLite (viene en la stdlib). Una temporada son ~145 peticiones y
-   el límite es 30/minuto: hoy cada corrida vuelve a pagar ese peaje. **Es el entregable
-   literal de la fase 1**, que pide una temporada completa, no una carrera.
+1. ~~**Temporada en vez de carrera + caché.**~~ **Hecho el 10 dic 2026** (etapa 6), con una
+   decisión distinta a la que decía este plan: la caché quedó en **Redis en RAM**, no en SQLite
+   en disco. `construir_temporada` existe y la temporada 2024 completa está en `salidas/`.
 2. **`degradacion_multicarrera(session_keys[], covariables=[...])`** con efecto fijo por
    carrera y por piloto. Es lo único que rompe la colinealidad combustible/desgaste, y
    convierte la cifra de la fase 2 en una estimación con banda de error honesta. Comparte
@@ -225,6 +277,13 @@ de 3 misiones con respuesta conocida para evaluar cada cambio de prompt o de her
 - **25 nov 2026** — Se construyó `datos_f1.py` (5 herramientas), se adaptó el agente del
   taller al dominio de F1 y se escribió `mision_degradacion.md`. Primera corrida completa:
   Imola 2024.
+- **10 dic 2026** — Etapa 6: caché en **Redis solo en RAM** (`cache.py`, sin tocar disco),
+  `Limitador` de peticiones, `construir_temporada` y la temporada 2024 completa en `salidas/`.
+  Se midió que el tope de OpenF1 muerde antes de 30/minuto y se bajó a 24 con reintento.
+- **9 dic 2026** — Se documentó la etapa 0 (servidor ARM en Oracle + Granite) y la convención de
+  una rama por etapa.
+- **1 dic 2026** — Etapa 1: efectos fijos por piloto, error estándar, y la refutación de la
+  réplica del 0,078.
 - **26 nov 2026** — Segunda corrida: Hungaroring 2024 (réplica de la línea base del duro y
   refutación de la hipótesis de que dos paradas romperían la colinealidad). Se relajó el
   chequeo de credenciales para aceptar la sesión local de Claude Code. Se separó el código de

@@ -1,0 +1,38 @@
+# Caché de OpenF1 en Redis, SOLO EN RAM.
+#
+#   docker compose -f scripts/docker-compose.redis.yml up -d
+#   docker compose -f scripts/docker-compose.redis.yml down      # se pierde la caché (es lo esperado)
+#   uv run cache.py estado                                       # confirma que no escribe en disco
+#
+# Tres decisiones, cada una con su razón:
+#
+# 1. `--save ""` y `--appendonly no`: Redis POR DEFECTO sí hace snapshots a disco (RDB cada
+#    N cambios y, en muchas imágenes, AOF). Acá se apagan las dos cosas y no se monta ningún
+#    volumen, así que no queda nada en disco: ni en el host ni dentro del contenedor.
+#    El costo, consciente: si el contenedor se reinicia, la caché arranca vacía y la primera
+#    temporada se vuelve a descargar (~145 peticiones, unos 5 minutos a 30 por minuto).
+#
+# 2. `127.0.0.1:6379`: el puerto queda atado al loopback, no a 0.0.0.0. Redis sin contraseña
+#    en una IP pública es el mismo error que exponer el 11434 de Ollama: cualquiera entra.
+#
+# 3. `maxmemory` con `allkeys-lru`: una temporada comprimida son pocos MB, así que 512 MB es
+#    techo de sobra; si alguna vez se llena, Redis bota lo más viejo en vez de fallar.
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: f1-cache
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    command: >
+      redis-server
+      --save ""
+      --appendonly no
+      --maxmemory 512mb
+      --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
