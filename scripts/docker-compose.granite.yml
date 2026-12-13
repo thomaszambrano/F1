@@ -1,4 +1,7 @@
-# Ollama sirviendo Granite en el servidor ARM de Oracle (Always Free, 2 OCPU / 12 GB).
+# Ollama sirviendo Granite en el servidor de Oracle: ARM A1.Flex (Always Free, 2 OCPU / 12 GB)
+# o AMD E*.Flex x86_64 (2 OCPU / 16 GB, que NO es Always Free: la paga el crédito de prueba).
+# La imagen de Ollama y el tag de Granite son multiarquitectura, así que este archivo sirve igual
+# en las dos; lo único que cambia es cuánta RAM hay para el contexto.
 #
 # Esta configuración está pensada para un AGENTE, no para peticiones sueltas, y por eso se
 # aparta en tres puntos del ejemplo típico de Docker Compose que circula por internet:
@@ -29,7 +32,7 @@ services:
     environment:
       OLLAMA_KEEP_ALIVE: "30m"        # mantener cargado entre turnos (ver punto 1)
       OLLAMA_NUM_PARALLEL: "1"        # una sola conversación: no partir la caché
-      OLLAMA_MAX_LOADED_MODELS: "1"   # 12 GB no dan para dos modelos
+      OLLAMA_MAX_LOADED_MODELS: "1"   # ni 12 ni 16 GB dan para dos modelos
       OLLAMA_CONTEXT_LENGTH: "32768"  # si da OOM, bajar a 16384
     restart: unless-stopped
 
