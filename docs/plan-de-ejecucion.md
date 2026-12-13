@@ -294,9 +294,15 @@ choca, bajar `MAX_CARACTERES` para esta prueba o pasar directo a Oracle.
 
 ---
 
-## Etapa 4 — BeeAI contra Granite en Oracle
+## Etapa 4 — BeeAI contra Granite en Oracle ❌ CANCELADA (12 dic 2026)
 
 **Depende de:** etapas 0 (que haya pasado), 2 y 3.
+
+> **La etapa 0 no pasó**, así que esta etapa se queda sin premisa: no tiene sentido medir a
+> Granite tiny contra Claude en un servidor donde el prefill tarda 597 s por cada 20k tokens.
+> La comparación que esta etapa quería hacer —qué puede y qué no puede un modelo abierto con
+> estas herramientas— **no se cancela, se muda a la etapa 5**, sobre GPU. Lo que sigue abajo
+> queda como registro de lo que se iba a hacer y por qué.
 
 - [ ] Túnel SSH desde el Mac al puerto 11434 del servidor. **Nunca** exponer 11434 abierto:
       Ollama no tiene autenticación y una IP pública es alguien más usando tu servidor.
@@ -316,8 +322,22 @@ redactar la sección de reglas de limpieza, y el subagente verificador.
 
 ## Etapa 5 — Modal con vLLM y Granite small
 
-**Condicional:** solo si la etapa 0 dice que el ARM no alcanza, o la etapa 4 que tiny no
-alcanza.
+**Condicional cumplido el 12 dic 2026: la etapa 0 dijo que no alcanza.** Esta etapa deja de
+ser un plan de contingencia y pasa a ser **el único camino para correr un modelo abierto en
+este proyecto**. Hereda de la etapa 4 cancelada la tabla comparativa contra Claude.
+
+Dos cosas que la medición de la etapa 0 le deja de tarea:
+
+- **Verificar la caché de prefijo antes de confiar en ningún costo.** En Oracle no sobrevivió
+  entre peticiones, y la hipótesis es que la causa es el híbrido Mamba-2 y no el servidor.
+  vLLM tiene *prefix caching* explícito (`--enable-prefix-caching`): hay que comprobar que
+  funcione con el modelo elegido, porque sin ella el costo de una conversación crece al
+  cuadrado y eso no lo arregla una GPU más grande.
+- **Medir el prefill, no la generación.** Es la lección cara de la etapa 0: los tok/s de
+  generación habrían dado un «sí» falso. `scripts/medir_ollama.py` se reusa casi entero: lo
+  que hay que cambiarle es el endpoint, porque habla el API de Ollama (`/api/generate`) y vLLM
+  expone el de OpenAI (`/v1/completions`), con los tiempos en otros campos de la respuesta.
+  Son unas 20 líneas.
 
 - [ ] Modal con `granite-4-h-small` (32B totales, 9B activos, Q4 ≈ 18 GB, contexto de
       131.072). Entra en una GPU de 24 GB con margen.
