@@ -96,7 +96,15 @@ resultado decide la arquitectura.
 > (9 dic 2026). Incluye los dos tropiezos previsibles —«Out of host capacity» y el rechazo de
 > registro— y por qué el puerto 11434 no se abre nunca en el firewall.
 
-- [ ] Cuenta en Oracle Cloud, región base con soporte de Ampere A1, capacidad on-demand.
+- [x] Cuenta en Oracle Cloud, región base con soporte de Ampere A1, capacidad on-demand.
+- [x] **Instancia creada el 12 dic 2026, pero AMD y no ARM:** `VM.Standard.E5.Flex`, 2 OCPU,
+      16 GB, Ubuntu 24.04 x86_64, ante la falta de capacidad de A1. **No es Always Free** —la
+      única x86 que lo es son los `E2.1.Micro` de 1 GB— así que la paga el crédito de prueba y
+      se acaba con los 30 días (≈US$0,12/hora ≈ US$88/mes si se pasa a Pay As You Go). La
+      medición igual sirve, y además sirve *mejor*: la AMD es la máquina rápida de las dos
+      (4 vCPU con AVX-512 contra 2 núcleos Ampere), así que **si ahí no pasa, en la ARM tampoco
+      pasaría** y la etapa queda resuelta sin perseguir capacidad de A1. Si pasa, la cifra es una
+      **cota superior** y la frase «vive gratis en Oracle» queda pendiente de repetir en A1.
 - [ ] VM `VM.Standard.A1.Flex` dentro del límite Always Free vigente: **2 OCPU y 12 GB**
       (el 4/24 que repiten las guías se redujo en 2026). **Confirmado el 9 dic 2026** contra
       varias fuentes: el tope son 1.500 OCPU-hora y 9.000 GB-hora al mes. La página oficial de
