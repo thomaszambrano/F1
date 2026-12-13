@@ -24,12 +24,13 @@ Este plan ordena las dos cosas en un solo camino y dice qué bloquea a qué.
 
 | Pieza | Estado |
 |---|---|
-| Servidor MCP `datos_f1.py`, 5 herramientas | Funciona |
+| Servidor MCP `datos_f1.py`, 7 herramientas | Funciona |
 | Agente con Claude Agent SDK | Funciona, 2 corridas completas |
 | Imola 2024 y Hungaroring 2024 | Auditadas; informes en `salidas/` con las cifras viejas, a regenerar |
 | Tabla de vueltas limpias | **Por temporada (etapa 6): 2024 completa en `salidas/`** |
 | Caché | **Redis en RAM (etapa 6): sobrevive entre corridas, no toca disco** |
 | Estimador de degradación | **Arreglado (etapa 1): efectos fijos por piloto, error estándar, control por stint** |
+| Degradación con varias carreras | **Existe (etapa 6b): efecto fijo por carrera y piloto, error agrupado por stint, veredicto de validación propio** |
 | Costo neto de parada | No existe (solo `lane_duration`) |
 | Contexto de tráfico | No existe |
 | Validación entre carreras | No existe |
@@ -429,6 +430,85 @@ vueltas limpias en 19 carreras, contra las 11 vueltas de Imola que no daban para
 
 ---
 
+## Etapa 6b — Degradación multicarrera ✅ TERMINADA (12 dic 2026)
+
+**Pista A. Rama `etapa-6b-degradacion-multicarrera`,** apilada sobre la etapa 6 porque depende
+de verdad de `construir_temporada` y de la caché, no por conveniencia.
+**Habilita** la etapa 8. **Costo de API: cero** —las 22 carreras salieron de Redis, 0 peticiones
+a la red, 144 servidas por caché.
+
+- [x] `degradacion_multicarrera(session_keys[] | year, tipo?, umbral_ritmo?, min_vueltas_carrera?,
+      max_carreras?, detalle_por_carrera?, nombre_archivo?)`, séptima herramienta del servidor.
+- [x] **Efecto fijo por (carrera, piloto) a la vez**: un intercepto para cada combinación, 352
+      grupos en el HARD. Absorbe de un golpe el circuito, el carro y el clima del día.
+- [x] **Errores estándar agrupados por stint** (sándwich de conglomerados, con la corrección de
+      muestra chica de Stata). Esto no es un detalle: las vueltas de un stint comparten juego,
+      carga y estado de pista, y tratarlas como independientes angosta el intervalo de mentira.
+- [x] **Imposición del coeficiente por vuelta restante**, estimado una sola vez con todo el
+      calendario y aplicado a cada carrera con la identidad exacta de MCO
+      `pura(b) = pendiente(tiempo~edad | EF piloto) − b · pendiente(restantes~edad | EF piloto)`,
+      con error por método delta. No es una aproximación: por eso se puede imponer `b` sin
+      reajustar el modelo entero.
+- [x] **La herramienta se falsea a sí misma.** `validacion_del_metodo` compara, solo en las
+      carreras donde el combustible ya se identificaba solo, la pendiente local contra la
+      impuesta, y **emite un veredicto** (`DEFENDIBLE` / `NO VALIDADA` / `SIN EVIDENCIA`) en vez
+      de dejarle al agente la aritmética de decidir si 4 de 11 es suficiente.
+- [x] **Meta-análisis de efectos aleatorios entre circuitos** (Q de Cochran, I², tau), con cola
+      de chi-cuadrado por Wilson-Hilferty sobre `math.erfc`. Todo en stdlib puro, sin numpy.
+- [x] CSV de 16 columnas con una fila por carrera y compuesto.
+
+### Lo que la temporada 2024 contestó
+
+| Compuesto | Vueltas | Stints | Promedio (s/vuelta) | Agrupado | Ingenuo | I² | tau | Veredicto de la imposición |
+|---|---|---|---|---|---|---|---|---|
+| HARD | 10.816 | 454 | **0,047** | ±0,003 | ±0,001 | 97,7 % | 0,038 | **NO VALIDADA** (4/11) |
+| MEDIUM | 6.576 | 417 | **0,046** | ±0,004 | ±0,002 | 98,0 % | 0,059 | **NO VALIDADA** (6/12) |
+| SOFT | 1.331 | 118 | **0,097** | ±0,010 | ±0,004 | 91,8 % | 0,050 | **DEFENDIBLE** (5/6) |
+| INTERMEDIATE | 715 | 36 | **−0,048** | ±0,009 | ±0,005 | — | — | SIN EVIDENCIA (2 carreras) |
+
+**Hallazgo 1 — el error ingenuo mentía por un factor de 2 a 3.** Agrupar por stint triplica el
+error estándar del HARD (0,001 → 0,003) y lo duplica en los demás. La cifra no cambió; la banda
+sí, y la banda es la mitad del resultado.
+
+**Hallazgo 2 — sin efecto fijo, la degradación del HARD sale NEGATIVA.** La misma regresión sin
+interceptos por carrera y piloto da −0,189 s/vuelta contra +0,047 con ellos: un sesgo de
+composición de **−0,236 s/vuelta**, cinco veces el efecto que se quiere medir. Pasa porque los
+carros rápidos usan el duro en stints largos y los lentos en stints cortos: sin controlar quién
+maneja qué, la mezcla de pilotos se traga el desgaste. Es el argumento más fuerte que hay en el
+repo a favor de los efectos fijos.
+
+**Hallazgo 3 — la imposición no se valida en HARD ni en MEDIUM, y la herramienta lo dice.** Solo
+4 de 11 carreras (HARD) y 6 de 12 (MEDIUM) reproducen su pendiente local dentro del intervalo del
+95 %. El sesgo mediano es chico (−0,008 y −0,017 frente a pendientes de ~0,047), o sea que en
+promedio la imposición no está torcida; lo que falla es carrera por carrera, con diferencias de
+hasta 0,081 y 0,117. **Conclusión honesta: la cifra de Imola se recupera (HARD 0,069 s/vuelta,
+IC [0,056, 0,081]) pero no se puede reportar como pura; va como aproximada, junto a la neta
+medida.** Solo el SOFT pasa la prueba.
+
+**Hallazgo 4 — por qué falla, y es un problema de identificación, no de código.** El coeficiente
+de `vueltas_restantes` **no es solo combustible**: las vueltas restantes bajan mientras la pista
+se engoma, así que ese número mezcla el carro que se aligera con la pista que mejora. El
+aligeramiento sí es parecido en todos los circuitos; la evolución de pista no lo es. Por eso
+Montreal da pendientes negativas (HARD −0,104, MEDIUM −0,142) y Jeddah y Lusail también: allí la
+pista mejora más rápido de lo que se degrada el neumático. Separar los dos efectos necesita una
+covariable que hoy no está en la tabla —ritmo del líder vuelta a vuelta, o temperatura de
+pista—, y eso es trabajo de otra etapa.
+
+**Hallazgo 5 — no existe "la degradación del duro".** I² de 97,7 % con tau de 0,038 s/vuelta
+contra un promedio de 0,047: la dispersión real entre circuitos es casi tan grande como el
+efecto. El rango va de −0,104 (Montreal) a 0,107 (Silverstone) en el mismo compuesto. **El
+promedio del calendario es un número que no describe ninguna carrera**, y el informe tiene que
+citar tau al lado del promedio o no citar el promedio. Para la etapa 8 esto fija la unidad de
+análisis: se valida circuito por circuito, no compuesto por compuesto.
+
+**Hallazgo 6 — el resultado completo no cabía en el contexto del agente.** 22 carreras × 3
+compuestos × 16 columnas pasaban de `MAX_CARACTERES` y `comun.py` recortaba el JSON a la mitad,
+justo en la parte de los veredictos. `por_carrera` ahora viene resumido (6 campos) y las 16
+columnas quedan en el CSV; `detalle_por_carrera: true` trae todo, y el esquema dice que con más
+de 8 carreras eso se recorta. **Una herramienta que calcula bien y devuelve 40 KB no sirve.**
+
+---
+
 ## Etapa 7 — Costo neto de parada y contexto de tráfico
 
 **Pista A. Lo necesita el simulador de la fase 3.**
@@ -447,9 +527,12 @@ vueltas limpias en 19 carreras, contra las 11 vueltas de Imola que no daban para
 
 ## Etapa 8 — Validación dejando carreras afuera
 
-**Pista A. Depende de:** las etapas 1 y 6.
+**Pista A. Depende de:** las etapas 1, 6 y 6b.
 
 - [ ] `validar_por_carreras(session_keys[], modelo)`, con MAE por carrera contra la línea base.
+- [ ] **La unidad es el circuito, no el compuesto.** La etapa 6b midió I² de 97,7 % entre
+      circuitos: validar contra un promedio de calendario sería validar contra un número que no
+      describe ninguna carrera.
 - [ ] Nunca partir vueltas de la misma carrera entre entrenamiento y prueba.
 - [ ] Regla adicional, que falta en el plan original: **al repetir la carrera X en el
       dashboard, el modelo no puede haberse entrenado con la carrera X.** Si no, el backtest
