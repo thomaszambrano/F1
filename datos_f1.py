@@ -29,12 +29,14 @@ Usarlo desde el agente (ver agente.py):
 from __future__ import annotations
 
 import asyncio
+import bisect
 import csv
 import math
 import statistics
 import sys
 import time
 from collections import deque
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -125,8 +127,19 @@ class Limitador:
 LIMITADOR = Limitador()
 
 
-async def _pedir(endpoint: str, filtros: str, csv_plano: bool = False, timeout: float = 90.0):
-    """GET a OpenF1. Devuelve una lista de filas (o el texto CSV). Lanza ErrorDatos legible."""
+async def _pedir(
+    endpoint: str,
+    filtros: str,
+    csv_plano: bool = False,
+    timeout: float = 90.0,
+    fin_sesion: str | None = None,
+):
+    """GET a OpenF1. Devuelve una lista de filas (o el texto CSV). Lanza ErrorDatos legible.
+
+    `fin_sesion` es el `date_end` de la sesión a la que pertenece el dato, cuando el que
+    llama lo sabe: decide si la entrada de caché vence en 1 h (carrera recién corrida, que
+    OpenF1 todavía completa) o nunca (dato histórico).
+    """
     url = f"{URL_BASE}/{endpoint}"
     if filtros:
         url += f"?{filtros}"
@@ -177,8 +190,18 @@ async def _pedir(endpoint: str, filtros: str, csv_plano: bool = False, timeout: 
         raise ErrorDatos("OpenF1 no devolvió JSON válido.")
     if not isinstance(filas, list):
         raise ErrorDatos(f"Respuesta inesperada de OpenF1: {str(filas)[:200]}")
-    await CACHE.guardar(clave, filas, endpoint)
+    await CACHE.guardar(clave, filas, endpoint, fin_sesion)
     return filas
+
+
+def _a_fecha(valor: Any) -> datetime | None:
+    """Fecha ISO de OpenF1 a datetime. Devuelve None en vez de reventar si viene rara."""
+    if not valor:
+        return None
+    try:
+        return datetime.fromisoformat(str(valor))
+    except (TypeError, ValueError):
+        return None
 
 
 def _sin_segmentos(fila: dict[str, Any]) -> dict[str, Any]:
@@ -419,13 +442,17 @@ async def _construir_vueltas(session_key: int, umbral: float) -> tuple[dict[str,
         raise ErrorDatos(f"No existe la sesión {session_key}. Búscala con buscar_sesiones.")
     sesion = sesiones[0]
 
-    laps = [_sin_segmentos(f) for f in await _pedir("laps", f"session_key={session_key}")]
+    # El date_end de la sesión decide el vencimiento en caché de todo lo que sigue: una
+    # carrera de hace tres horas todavía la está completando OpenF1 (ver cache.ttl_de).
+    fin = sesion.get("date_end")
+    filtro = f"session_key={session_key}"
+    laps = [_sin_segmentos(f) for f in await _pedir("laps", filtro, fin_sesion=fin)]
     if not laps:
         raise ErrorDatos(f"La sesión {session_key} no tiene vueltas en OpenF1 (sesión cancelada o sin datos).")
-    stints = await _pedir("stints", f"session_key={session_key}")
-    paradas = await _pedir("pit", f"session_key={session_key}")
-    pilotos = await _pedir("drivers", f"session_key={session_key}")
-    control = await _pedir("race_control", f"session_key={session_key}")
+    stints = await _pedir("stints", filtro, fin_sesion=fin)
+    paradas = await _pedir("pit", filtro, fin_sesion=fin)
+    pilotos = await _pedir("drivers", filtro, fin_sesion=fin)
+    control = await _pedir("race_control", filtro, fin_sesion=fin)
 
     nombres = {p.get("driver_number"): (p.get("name_acronym"), p.get("team_name")) for p in pilotos}
     ultima_vuelta = max((f.get("lap_number") or 0) for f in laps)
@@ -468,6 +495,7 @@ async def _construir_vueltas(session_key: int, umbral: float) -> tuple[dict[str,
                 "piloto": acronimo,
                 "equipo": equipo,
                 "lap_number": vuelta,
+                "date_start": lap.get("date_start"),
                 "lap_duration": lap.get("lap_duration"),
                 "duration_sector_1": lap.get("duration_sector_1"),
                 "duration_sector_2": lap.get("duration_sector_2"),
@@ -1728,6 +1756,500 @@ async def construir_temporada(args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+COLUMNAS_PARADAS = [
+    "session_key", "circuito", "driver_number", "piloto", "equipo", "vuelta_entrada",
+    "marcada_neutralizada_sin_efecto",
+    "compuesto_saliente", "compuesto_entrante", "lane_duration", "pit_duration",
+    "bajo_neutralizacion", "referencia_entrada", "referencia_salida",
+    "ritmo_referencia_antes", "ritmo_referencia_despues",
+    "tiempo_entrada", "tiempo_salida", "tiempo_calentamiento", "perdida_entrada",
+    "perdida_salida", "perdida_calentamiento", "costo_neto_seg",
+    "costo_neto_con_calentamiento", "diferencia_con_lane_duration",
+    "ganancia_por_vuelta_tras_parar", "vueltas_para_amortizar", "amortiza_antes_del_final",
+    "gap_antes_de_entrar", "gap_en_la_salida", "gap_en_el_calentamiento", "salio_en_trafico",
+    "motivo_no_calculable",
+]
+
+UMBRAL_TRAFICO = 1.5     # segundos al carro de adelante: por debajo de esto se pierde carga aerodinámica
+VENTANA_REFERENCIA = 5   # vueltas limpias a cada lado: más ancha mete aligeramiento, más angosta mete ruido
+
+
+def _resumen_distribucion(valores: list[float]) -> dict[str, Any]:
+    """Mediana antes que promedio: una parada con bandera roja encima no debe mover la cifra."""
+    if not valores:
+        return {"paradas": 0}
+    ordenados = sorted(valores)
+    def cuantil(q: float) -> float:
+        if len(ordenados) == 1:
+            return ordenados[0]
+        pos = q * (len(ordenados) - 1)
+        bajo = int(pos)
+        alto = min(bajo + 1, len(ordenados) - 1)
+        return ordenados[bajo] + (pos - bajo) * (ordenados[alto] - ordenados[bajo])
+    return {
+        "paradas": len(valores),
+        "mediana_seg": _redondear(statistics.median(ordenados), 2),
+        "promedio_seg": _redondear(statistics.fmean(ordenados), 2),
+        "p25_seg": _redondear(cuantil(0.25), 2),
+        "p75_seg": _redondear(cuantil(0.75), 2),
+        "minimo_seg": _redondear(ordenados[0], 2),
+        "maximo_seg": _redondear(ordenados[-1], 2),
+    }
+
+
+@tool(
+    "costo_neto_de_parada",
+    "Calcula cuánto tiempo pierde DE VERDAD cada parada en boxes, comparando la vuelta de "
+    "entrada y la de salida contra el ritmo propio del piloto, y no con 'lane_duration'.\n"
+    "Por qué existe: 'lane_duration' es el tiempo en el carril de boxes, que NO es el tiempo "
+    "neto perdido frente a quien no paró, y ese dato no está en la API. El costo neto es lo que "
+    "necesita cualquier cálculo de undercut o de ventana de parada; 'lane_duration' no sirve "
+    "para eso. El resultado trae 'contra_lane_duration' para que compares las dos cifras y "
+    "reportes la diferencia en vez de confundirlas.\n"
+    "Cómo lo mide, para que lo expliques así en el informe: la referencia del piloto son sus "
+    "hasta 5 vueltas limpias previas DENTRO DEL MISMO STINT para la vuelta de entrada, y sus "
+    "hasta 5 vueltas limpias del stint nuevo (saltándose la de salida y la de calentamiento) "
+    "para la de salida. Costo neto = (entrada − referencia antes) + (salida − referencia "
+    "después). La vuelta de calentamiento va APARTE, porque es neumático frío y no carril de "
+    "boxes.\n"
+    "Tres bloques que hay que leer antes de usar las cifras:\n"
+    "1. 'distribucion' separa las paradas en carrera normal de las hechas bajo safety car o "
+    "VSC, y las mide con referencias distintas a propósito: las normales contra el ritmo propio "
+    "del piloto, y las de neutralización contra el ritmo del CAMPO en esa misma vuelta (la "
+    "mediana de los que no estaban en boxes). Bajo safety car el ritmo propio de carrera no "
+    "existe, así que compararlo contra él no mide el costo de parar. 'referencia_entrada' y "
+    "'referencia_salida' dicen cuál se usó en cada parada. NUNCA promedies las dos poblaciones "
+    "juntas.\n"
+    "2. 'perfil_de_vueltas' es lo que necesita un simulador: cuánto se pierde en la vuelta de "
+    "entrada, en la de salida y en la de calentamiento, por separado.\n"
+    "3. 'no_calculables' dice cuántas paradas se quedaron sin referencia (parada en la vuelta 2, "
+    "doble parada seguida, stint demasiado corto). Si son muchas, dilo: la mediana sale de menos "
+    "paradas de las que tuvo la carrera. El motivo 'sin_ritmo_de_campo' es el de una vuelta en "
+    "que paró media parrilla o hubo bandera roja: ahí no queda nadie con quien comparar y la "
+    "parada se descarta a propósito, no por un error.\n"
+    "4. Con 'marcar_trafico' aparece el bloque 'trafico': cuántas paradas salieron a menos de "
+    "1,5 s del carro de adelante y cómo cambia eso la ganancia por vuelta. Sin ese bloque NO "
+    "puedes decir si un undercut funcionó: una parada barata que devuelve al piloto detrás de "
+    "otro carro no gana nada.\n"
+    "5. 'advertencias' trae en texto lo que no se puede reportar como si fuera firme. Si viene "
+    "lleno, cítalo.\n"
+    "Sesgo conocido, decláralo: la referencia de 5 vueltas se toma con el carro más pesado que "
+    "en la vuelta de entrada, así que el costo neto queda subestimado en el orden de 0,1-0,2 s "
+    "(cinco vueltas de aligeramiento). No se corrige aquí. Y 'ganancia_por_vuelta_tras_parar' "
+    "mezcla el neumático nuevo con el carro más liviano y la pista más engomada: no la llames "
+    "ganancia del neumático.",
+    {
+        "type": "object",
+        "properties": {
+            "session_key": {"type": "integer", "description": "La carrera (de buscar_sesiones)"},
+            "umbral_ritmo": {"type": "number", "minimum": 1.0, "maximum": 1.5, "description": "El mismo de tabla_vueltas (1.07 por defecto): define qué vuelta cuenta como referencia limpia"},
+            "umbral_neutralizacion": {"type": "number", "minimum": 1.0, "maximum": 2.0, "description": "Cuánto más lento que lo normal tiene que ir el campo para contar como neutralización de verdad (1.15 por defecto)"},
+            "marcar_trafico": {"type": "boolean", "description": "Cruza 'intervals' para medir el gap al carro de adelante en la vuelta previa, la de salida y la de calentamiento. Cuesta una petición extra de ~25.000 filas por carrera: pídelo solo si vas a usar el tráfico"},
+            "nombre_archivo": {"type": "string", "description": "CSV de salida sin extensión"},
+        },
+        "required": ["session_key"],
+    },
+    annotations=ESCRIBE,
+)
+async def costo_neto_de_parada(args: dict[str, Any]) -> dict[str, Any]:
+    umbral = float(args.get("umbral_ritmo") or UMBRAL_RITMO)
+    umbral_neutro = float(args.get("umbral_neutralizacion") or 1.15)
+    try:
+        sesion, filas = await _construir_vueltas(int(args["session_key"]), umbral)
+    except (ErrorDatos, TypeError, ValueError) as e:
+        return error(str(e))
+
+    circuito = sesion.get("circuit_short_name") or sesion.get("location")
+    neutralizadas = set(sesion.get("neutralizadas") or [])
+    por_vuelta = {(f["driver_number"], f["lap_number"]): f for f in filas}
+
+    # Tráfico: el gap al carro de ADELANTE en cada vuelta, de 'intervals'. Es opcional porque
+    # 'intervals' trae ~25.000 filas por carrera (una muestra cada ~3 s) frente a las ~1.000 de
+    # 'laps': se pide solo cuando se va a usar. La muestra se asigna a la vuelta cuya ventana
+    # [date_start, date_start + lap_duration) la contiene, y se resume con la MEDIANA de la
+    # vuelta: el mínimo lo marca cualquier instante de frenada y el promedio lo arrastra un
+    # valor suelto.
+    gap_por_vuelta: dict[tuple[Any, int], float] = {}
+    if args.get("marcar_trafico"):
+        muestras = await _pedir(
+            "intervals", f"session_key={int(args['session_key'])}", fin_sesion=sesion.get("date_end")
+        )
+        por_piloto: dict[Any, list[tuple[datetime, float]]] = {}
+        for m in muestras:
+            intervalo = m.get("interval")
+            if not isinstance(intervalo, (int, float)):
+                continue           # el líder no tiene carro adelante: viene en null
+            momento = _a_fecha(m.get("date"))
+            if momento is not None:
+                por_piloto.setdefault(m.get("driver_number"), []).append((momento, float(intervalo)))
+        for numero, serie in por_piloto.items():
+            serie.sort()
+            tiempos = [t for t, _ in serie]
+            for f in filas:
+                if f["driver_number"] != numero or not f["lap_duration"]:
+                    continue
+                arranque = _a_fecha(f.get("date_start"))
+                if arranque is None:
+                    continue
+                final = arranque + timedelta(seconds=f["lap_duration"])
+                i = bisect.bisect_left(tiempos, arranque)
+                j = bisect.bisect_left(tiempos, final)
+                if j > i:
+                    gap_por_vuelta[(numero, f["lap_number"])] = statistics.median(
+                        v for _, v in serie[i:j]
+                    )
+
+    def gap_de(numero: Any, numero_vuelta: int) -> float | None:
+        valor = gap_por_vuelta.get((numero, numero_vuelta))
+        return _redondear(valor, 2) if valor is not None else None
+    # Para la REFERENCIA no sirve el filtro 'limpia' de tabla_vueltas: su regla de ritmo
+    # atípico (107 % del mejor propio) borra casi todas las vueltas de una carrera mixta y
+    # deja stints sin referencia —en Silverstone 2024 dejaba 1 parada de 45 calculable—.
+    # Aquí la regla es otra: vale cualquier vuelta cronometrada del mismo stint que no sea
+    # de entrada, de salida, la primera, ni una vuelta en que el campo iba frenado.
+    utilizables_de: dict[Any, list[dict[str, Any]]] = {}
+
+    # Ritmo del CAMPO en cada vuelta: mediana de los que NO estaban entrando ni saliendo de
+    # boxes. Es la referencia correcta bajo safety car, donde el ritmo propio de carrera deja
+    # de existir: comparar una vuelta de SC contra el ritmo de carrera del piloto no mide el
+    # costo de parar, mide la diferencia entre ir a ritmo de SC y ir a ritmo de carrera.
+    campo: dict[int, float] = {}
+    por_numero_de_vuelta: dict[int, list[float]] = {}
+    for f in filas:
+        if f["lap_duration"] and not f["is_pit_out_lap"] and not f["entrada_a_pits"] and f["lap_number"] != 1:
+            por_numero_de_vuelta.setdefault(f["lap_number"], []).append(f["lap_duration"])
+    for numero_vuelta, tiempos in por_numero_de_vuelta.items():
+        if len(tiempos) >= 5:      # con menos de 5 carros la mediana del campo no dice nada
+            campo[numero_vuelta] = statistics.median(tiempos)
+    # Ritmo de referencia del campo: la mediana de la mitad más rápida de las vueltas. La
+    # mediana a secas se contamina en una carrera con muchas vueltas de safety car, que es
+    # justo cuando esto importa. El aligeramiento sesga esta cifra ~2 s; el umbral son ~13 s.
+    ordenado_campo = sorted(campo.values())
+    tipico = statistics.median(ordenado_campo[: max(1, len(ordenado_campo) // 2)]) if campo else None
+
+    def campo_frenado(numero_vuelta: int) -> bool:
+        """¿En esa vuelta iba TODO EL MUNDO lento? Se mide, no se cree.
+
+        race_control marca amarillas locales igual que safety cars, y al revés: hay vueltas
+        de cola de safety car que no quedan marcadas en la vuelta exacta. Confiar en la
+        bandera produjo costos netos de 120 s en Yeda, comparando una vuelta tras el safety
+        car contra el ritmo de carrera del piloto. Lo que decide es el reloj del campo.
+        """
+        if not tipico:
+            return False
+        return campo.get(numero_vuelta, 0) > umbral_neutro * tipico
+
+    def sin_ritmo_de_campo(numero_vuelta: int) -> bool:
+        """No hay con qué comparar esa vuelta: menos de 5 carros con tiempo fuera de boxes.
+
+        Es lo que pasa en una bandera roja, donde todo el mundo entra al pit lane: la vuelta
+        de la suspensión le queda a cada quien en cientos de segundos y nadie hace de
+        referencia. Antes de este chequeo, Interlagos 2024 reportaba un costo neto de
+        1.540 s con toda seriedad.
+        """
+        return numero_vuelta not in campo
+
+    for f in filas:
+        if (
+            f["lap_duration"]
+            and f["lap_number"] != 1
+            and not f["is_pit_out_lap"]
+            and not f["entrada_a_pits"]
+            and not campo_frenado(f["lap_number"])
+            and not sin_ritmo_de_campo(f["lap_number"])
+        ):
+            utilizables_de.setdefault(f["driver_number"], []).append(f)
+
+    def referencia(numero: Any, stint: Any, desde: int | None, hasta: int | None) -> float | None:
+        """Mediana de las vueltas utilizables del mismo stint en una ventana de vueltas."""
+        if stint is None:
+            return None
+        suyas = [
+            f for f in utilizables_de.get(numero, [])
+            if f["stint_number"] == stint
+            and (desde is None or f["lap_number"] >= desde)
+            and (hasta is None or f["lap_number"] <= hasta)
+        ]
+        if len(suyas) < 2:
+            return None
+        suyas.sort(key=lambda f: f["lap_number"])
+        tomadas = suyas[-VENTANA_REFERENCIA:] if hasta is not None else suyas[:VENTANA_REFERENCIA]
+        return statistics.median(f["lap_duration"] for f in tomadas)
+
+    detalle: list[dict[str, Any]] = []
+    for parada in sesion.get("paradas") or []:
+        numero, vuelta = parada.get("driver_number"), parada.get("lap_number")
+        if not isinstance(vuelta, int):
+            continue
+        entrada = por_vuelta.get((numero, vuelta))
+        salida = por_vuelta.get((numero, vuelta + 1))
+        calentamiento = por_vuelta.get((numero, vuelta + 2))
+        # El stint saliente se lee de la vuelta ANTERIOR a la de entrada, no de la de entrada.
+        # OpenF1 no es consistente: en Hungría la vuelta de entrada queda en el stint viejo,
+        # pero en Melbourne la parada de la vuelta 5 ya aparece con stint_number=2 (lap_start=5).
+        # Leyéndola de la vuelta de entrada, las 4 vueltas previas quedaban en otro stint y la
+        # referencia salía vacía: 33 de 36 paradas de Melbourne eran "sin_referencia_antes".
+        previa = por_vuelta.get((numero, vuelta - 1))
+        stint_viejo = (previa or entrada or {}).get("stint_number")
+        stint_nuevo = (salida or {}).get("stint_number")
+
+        def referencia_de_vuelta(numero_vuelta: int, stint: Any, hacia_atras: bool) -> tuple[float | None, str]:
+            if sin_ritmo_de_campo(numero_vuelta):
+                return None, "sin_ritmo_de_campo"
+            if campo_frenado(numero_vuelta):
+                return campo[numero_vuelta], "campo_en_neutralizacion"
+            if hacia_atras:
+                return referencia(numero, stint, None, numero_vuelta - 1), "propia_en_stint"
+            return referencia(numero, stint, numero_vuelta + 2, None), "propia_en_stint"
+
+        ref_antes, cual_antes = referencia_de_vuelta(vuelta, stint_viejo, True)
+        ref_despues, cual_despues = referencia_de_vuelta(vuelta + 1, stint_nuevo, False)
+        ref_calentamiento = (
+            campo.get(vuelta + 2) if campo_frenado(vuelta + 2) else ref_despues
+        )
+
+        motivo = ""
+        if entrada is None or not entrada.get("lap_duration"):
+            motivo = "sin_tiempo_en_la_vuelta_de_entrada"
+        elif salida is None or not salida.get("lap_duration"):
+            motivo = "sin_tiempo_en_la_vuelta_de_salida"
+        elif ref_antes is None:
+            # paró muy temprano, el stint no dejó 2 vueltas utilizables, o fue bandera roja
+            motivo = "sin_referencia_antes" if cual_antes == "propia_en_stint" else cual_antes
+        elif ref_despues is None:
+            motivo = "sin_referencia_despues" if cual_despues == "propia_en_stint" else cual_despues
+
+        fila = {
+            "session_key": sesion.get("session_key"),
+            "circuito": circuito,
+            "driver_number": numero,
+            "piloto": (entrada or salida or {}).get("piloto"),
+            "equipo": (entrada or salida or {}).get("equipo"),
+            "vuelta_entrada": vuelta,
+            "compuesto_saliente": (entrada or {}).get("compound"),
+            "compuesto_entrante": (salida or {}).get("compound"),
+            "lane_duration": parada.get("lane_duration"),
+            "pit_duration": parada.get("pit_duration"),
+            "bajo_neutralizacion": campo_frenado(vuelta) or campo_frenado(vuelta + 1),
+            "marcada_neutralizada_sin_efecto": (
+                (vuelta in neutralizadas or (vuelta + 1) in neutralizadas)
+                and not (campo_frenado(vuelta) or campo_frenado(vuelta + 1))
+            ),
+            "referencia_entrada": cual_antes,
+            "referencia_salida": cual_despues,
+            "ritmo_referencia_antes": _redondear(ref_antes, 2),
+            "ritmo_referencia_despues": _redondear(ref_despues, 2),
+            "tiempo_entrada": (entrada or {}).get("lap_duration"),
+            "tiempo_salida": (salida or {}).get("lap_duration"),
+            "tiempo_calentamiento": (calentamiento or {}).get("lap_duration"),
+            "gap_antes_de_entrar": gap_de(numero, vuelta - 1),
+            "gap_en_la_salida": gap_de(numero, vuelta + 1),
+            "gap_en_el_calentamiento": gap_de(numero, vuelta + 2),
+            "salio_en_trafico": (
+                gap_de(numero, vuelta + 1) is not None and gap_de(numero, vuelta + 1) < UMBRAL_TRAFICO
+            ) if gap_por_vuelta else None,
+            "motivo_no_calculable": motivo or None,
+        }
+
+        if not motivo:
+            perdida_entrada = entrada["lap_duration"] - ref_antes
+            perdida_salida = salida["lap_duration"] - ref_despues
+            neto = perdida_entrada + perdida_salida
+            perdida_calentamiento = (
+                calentamiento["lap_duration"] - ref_calentamiento
+                if calentamiento and calentamiento.get("lap_duration") and ref_calentamiento
+                else None
+            )
+            ganancia = ref_antes - ref_despues
+            # Amortizar "en 2.634 vueltas" no es amortizar: sale de una ganancia de 0,01 s que es
+            # ruido de medición. Solo cuenta si cabe en las vueltas que quedaban de carrera.
+            restantes = (entrada or {}).get("vueltas_restantes")
+            amortiza = neto / ganancia if ganancia > 0.05 else None
+            if amortiza is not None and isinstance(restantes, int) and amortiza > restantes:
+                amortiza = None
+            fila |= {
+                "perdida_entrada": _redondear(perdida_entrada, 2),
+                "perdida_salida": _redondear(perdida_salida, 2),
+                "perdida_calentamiento": _redondear(perdida_calentamiento, 2),
+                "costo_neto_seg": _redondear(neto, 2),
+                "costo_neto_con_calentamiento": _redondear(
+                    neto + perdida_calentamiento if perdida_calentamiento is not None else None, 2
+                ),
+                "diferencia_con_lane_duration": _redondear(
+                    neto - parada["lane_duration"] if parada.get("lane_duration") else None, 2
+                ),
+                "ganancia_por_vuelta_tras_parar": _redondear(ganancia, 2),
+                # Con ganancia nula o negativa no se amortiza nunca: queda en None a propósito.
+                "vueltas_para_amortizar": _redondear(amortiza, 1),
+                "amortiza_antes_del_final": amortiza is not None,
+            }
+        detalle.append(fila)
+
+    utiles = [d for d in detalle if d["motivo_no_calculable"] is None]
+    if not utiles:
+        return error(
+            f"Ninguna de las {len(detalle)} paradas de la sesión {sesion.get('session_key')} tiene "
+            "referencia utilizable. Revisa si la carrera tuvo bandera roja o si "
+            f"'umbral_ritmo' ({umbral}) está dejando fuera demasiadas vueltas."
+        )
+
+    normales = [d for d in utiles if not d["bajo_neutralizacion"]]
+    neutras = [d for d in utiles if d["bajo_neutralizacion"]]
+    dist_normal = _resumen_distribucion([d["costo_neto_seg"] for d in normales])
+    dist_neutra = _resumen_distribucion([d["costo_neto_seg"] for d in neutras])
+
+    conlane = [d for d in normales if d["diferencia_con_lane_duration"] is not None]
+    calentamientos = [d["perdida_calentamiento"] for d in normales if d["perdida_calentamiento"] is not None]
+    amortizan = [d["vueltas_para_amortizar"] for d in normales if d["vueltas_para_amortizar"] is not None]
+
+    no_calculables: dict[str, int] = {}
+    for d in detalle:
+        if d["motivo_no_calculable"]:
+            no_calculables[d["motivo_no_calculable"]] = no_calculables.get(d["motivo_no_calculable"], 0) + 1
+
+    # Tráfico: lo que importa no es el costo de la parada (el tráfico no se paga en la vuelta
+    # de salida) sino la ganancia por vuelta DESPUÉS. Por eso se reportan las dos.
+    bloque_trafico: dict[str, Any] | None = None
+    if gap_por_vuelta:
+        con_gap = [d for d in normales if d["gap_en_la_salida"] is not None]
+        en_trafico = [d for d in con_gap if d["salio_en_trafico"]]
+        libres = [d for d in con_gap if not d["salio_en_trafico"]]
+        atascados = [d for d in detalle if d["gap_antes_de_entrar"] is not None and d["gap_antes_de_entrar"] < UMBRAL_TRAFICO]
+
+        def mediana_de(grupo: list[dict[str, Any]], clave: str) -> float | None:
+            valores = [d[clave] for d in grupo if d.get(clave) is not None]
+            return _redondear(statistics.median(valores), 2) if valores else None
+
+        bloque_trafico = {
+            "umbral_seg": UMBRAL_TRAFICO,
+            "paradas_con_gap_medido": len(con_gap),
+            "salieron_en_trafico": len(en_trafico),
+            "salieron_a_pista_libre": len(libres),
+            "entraron_estando_atascados": len(atascados),
+            "costo_neto_mediano_en_trafico_seg": mediana_de(en_trafico, "costo_neto_seg"),
+            "costo_neto_mediano_a_pista_libre_seg": mediana_de(libres, "costo_neto_seg"),
+            "ganancia_por_vuelta_en_trafico_seg": mediana_de(en_trafico, "ganancia_por_vuelta_tras_parar"),
+            "ganancia_por_vuelta_a_pista_libre_seg": mediana_de(libres, "ganancia_por_vuelta_tras_parar"),
+            "nota": "El tráfico casi no mueve el costo neto de la parada, y eso no es un error: "
+                    "la vuelta de salida se paga en el carril de boxes, no detrás de otro carro. "
+                    "Donde sí se ve es en 'ganancia_por_vuelta', que es lo que decide si el "
+                    "undercut funciona. 'entraron_estando_atascados' dice cuántos pararon "
+                    "estando a menos del umbral del carro de adelante, que suele ser el MOTIVO "
+                    "de parar y no una consecuencia. El gap sale de 'intervals', que mide "
+                    "contra el carro de adelante en la clasificación, no necesariamente contra "
+                    "el que se ve por el espejo.",
+        }
+
+    advertencias: list[str] = []
+    if len(normales) < 5:
+        advertencias.append(
+            f"Solo {len(normales)} paradas en carrera normal: la mediana de 'en_carrera_normal' es "
+            "anecdótica, no la reportes como el costo de parar en este circuito."
+        )
+    if len(utiles) * 2 < len(detalle):
+        advertencias.append(
+            f"Se midieron {len(utiles)} de {len(detalle)} paradas: menos de la mitad. Di el "
+            "porcentaje junto a la cifra; la carrera tuvo neutralizaciones o paradas en masa."
+        )
+    if no_calculables.get("sin_ritmo_de_campo"):
+        advertencias.append(
+            f"{no_calculables['sin_ritmo_de_campo']} paradas cayeron en vueltas donde menos de 5 "
+            "carros tenían tiempo fuera de boxes (parada en masa o bandera roja): ahí no hay con "
+            "qué comparar y se descartaron a propósito."
+        )
+
+    archivo = _escribir_csv(
+        args.get("nombre_archivo") or f"f1_{circuito}_{sesion.get('year')}_paradas",
+        detalle,
+        COLUMNAS_PARADAS,
+    )
+
+    return ok(
+        {
+            "sesion": {
+                "session_key": sesion.get("session_key"),
+                "circuito": circuito,
+                "year": sesion.get("year"),
+                "vueltas_neutralizadas": len(neutralizadas),
+            },
+            "paradas": {
+                "en_la_carrera": len(detalle),
+                "con_costo_neto": len(utiles),
+                "en_carrera_normal": len(normales),
+                "bajo_neutralizacion": len(neutras),
+            },
+            "distribucion": {
+                "en_carrera_normal": dist_normal,
+                "bajo_neutralizacion": dist_neutra,
+                "ahorro_de_parar_en_neutralizacion_seg": _redondear(
+                    dist_normal.get("mediana_seg", 0) - dist_neutra["mediana_seg"], 2
+                ) if dist_neutra.get("paradas") and dist_normal.get("paradas") else None,
+                "nota": "Son dos poblaciones distintas y con referencias distintas: las paradas "
+                        "en carrera normal se comparan contra el ritmo propio del piloto, y las "
+                        "de neutralización contra el ritmo del CAMPO en esa misma vuelta, que es "
+                        "lo único que tiene sentido cuando todos van detrás del safety car. Si "
+                        "'bajo_neutralizacion' tiene pocas paradas, el ahorro es anecdótico y hay "
+                        "que decirlo así.",
+            },
+            "contra_lane_duration": {
+                "paradas_comparadas": len(conlane),
+                "mediana_costo_neto_seg": dist_normal.get("mediana_seg"),
+                "mediana_lane_duration_seg": _redondear(
+                    statistics.median(d["lane_duration"] for d in conlane), 2
+                ) if conlane else None,
+                "diferencia_mediana_seg": _redondear(
+                    statistics.median(d["diferencia_con_lane_duration"] for d in conlane), 2
+                ) if conlane else None,
+                "nota": "Diferencia negativa = el costo neto medido en pista es MENOR que el "
+                        "tiempo en el carril. Es lo esperable: parte del carril se recorre en una "
+                        "vuelta que de todas formas había que dar. Reporta las dos cifras.",
+            },
+            "perfil_de_vueltas": {
+                "perdida_mediana_entrada_seg": _redondear(
+                    statistics.median(d["perdida_entrada"] for d in normales), 2
+                ) if normales else None,
+                "perdida_mediana_salida_seg": _redondear(
+                    statistics.median(d["perdida_salida"] for d in normales), 2
+                ) if normales else None,
+                "perdida_mediana_calentamiento_seg": _redondear(
+                    statistics.median(calentamientos), 2
+                ) if calentamientos else None,
+                "vueltas_con_calentamiento_medido": len(calentamientos),
+                "nota": "Esto es lo que necesita el simulador de la fase 3: el undercut se gana "
+                        "justo en estas vueltas, que el análisis de degradación excluye.",
+            },
+            "amortizacion": {
+                "ganancia_mediana_por_vuelta_seg": _redondear(
+                    statistics.median(d["ganancia_por_vuelta_tras_parar"] for d in normales), 2
+                ) if normales else None,
+                "vueltas_para_amortizar_mediana": _redondear(statistics.median(amortizan), 1) if amortizan else None,
+                "paradas_que_amortizan": len(amortizan),
+                "paradas_que_no_amortizan_en_la_carrera": len(normales) - len(amortizan),
+                "nota": "'vueltas_para_amortizar' queda en None cuando la ganancia por vuelta es "
+                        "menor a 0,05 s o cuando la amortización no cabe en las vueltas que "
+                        "quedaban: en los dos casos esa parada no se paga sola en esta carrera. "
+                        "La ganancia mezcla neumático nuevo, carro más liviano y pista más "
+                        "engomada. Sirve como cota superior de lo que aporta el neumático, no "
+                        "como el aporte del neumático.",
+            },
+            "neutralizaciones": {
+                "vueltas_marcadas_por_race_control": len(neutralizadas),
+                "vueltas_en_que_el_campo_se_frenó_de_verdad": sum(1 for v in campo if campo_frenado(v)),
+                "ritmo_tipico_del_campo_seg": _redondear(tipico, 2),
+                "nota": "race_control marca amarillas locales igual que safety cars. Aquí se "
+                        "exige que el campo haya ido al menos un 15 % más lento para tratar la "
+                        "vuelta como neutralizada. Si las dos cifras no coinciden, dilo: hubo "
+                        "banderas que no frenaron a nadie.",
+            },
+            "trafico": bloque_trafico,
+            "no_calculables": no_calculables or None,
+            "advertencias": advertencias or None,
+            "archivo": archivo,
+            "peticiones": CACHE.resumen(),
+        }
+    )
+
+
 def crear_servidor_f1():
     """👉 TALLER: si creas una herramienta nueva, defínela arriba con @tool y agrégala aquí."""
     return create_sdk_mcp_server(
@@ -1741,6 +2263,7 @@ def crear_servidor_f1():
             construir_temporada,
             degradacion_por_compuesto,
             degradacion_multicarrera,
+            costo_neto_de_parada,
         ],
     )
 

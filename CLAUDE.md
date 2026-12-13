@@ -39,7 +39,7 @@ Esto es deliberado, no una limitación pendiente de arreglar: el agente no puede
 número ni un método, y cada cifra del informe es trazable a una llamada de herramienta. Si en
 el futuro se le da Bash para explorar modelos de ML, se gana flexibilidad y se pierde eso.
 
-## Las 7 herramientas
+## Las 8 herramientas
 
 ```
 buscar_sesiones(year?, pais?, circuito?, tipo?)        → session_key (SIEMPRE primero)
@@ -49,6 +49,7 @@ tabla_vueltas(session_key, nombre_archivo?, umbral_ritmo?)
 construir_temporada(year, tipo?, umbral_ritmo?, max_carreras?, desde?, csv_por_carrera?)
 degradacion_por_compuesto(session_key, umbral_ritmo?, min_vueltas?, nombre_archivo?)
 degradacion_multicarrera(session_keys?, year?, tipo?, umbral_ritmo?, min_vueltas_carrera?, ...)
+costo_neto_de_parada(session_key, umbral_ritmo?, umbral_neutralizacion?, marcar_trafico?, ...)
 ```
 
 - `tabla_vueltas` hace 5 peticiones (sessions, laps, stints, pit, race_control, drivers), une
@@ -78,6 +79,14 @@ degradacion_multicarrera(session_keys?, year?, tipo?, umbral_ritmo?, min_vueltas
   impuesta contra la local donde las dos existen y **emite un veredicto** (`DEFENDIBLE`,
   `NO VALIDADA`, `SIN EVIDENCIA`), y `heterogeneidad_entre_circuitos`, con Q de Cochran, I² y
   tau. Devuelve `por_carrera` resumido a propósito: las 16 columnas van al CSV.
+
+- `costo_neto_de_parada` mide lo que cuesta una parada **frente a quien no paró**, que es lo que
+  `lane_duration` no dice. Compara la vuelta de entrada y la de salida contra las 5 vueltas
+  utilizables del piloto en el mismo stint, deja la de calentamiento aparte, y separa las paradas
+  bajo neutralización —medidas contra el ritmo del CAMPO, no contra el propio— de las de carrera
+  normal. Con `marcar_trafico` cruza `intervals` y marca si el piloto salió a menos de 1,5 s del
+  carro de adelante. No pide nada nuevo a la red salvo el tráfico: se apoya en lo que ya bajó
+  `tabla_vueltas`.
 
 Para probar cualquiera sin gastar tokens de modelo:
 
@@ -244,6 +253,95 @@ Cuatro cosas de aquí hay que repetirlas en cualquier informe que use estas cifr
    en HARD ni MEDIUM. **Imola HARD se recupera en 0,069 [0,056, 0,081], pero va reportada como
    aproximada, no como pura.**
 
+## Tres temporadas al día (13 dic 2026, etapa 6c)
+
+El repo medía 2024 con la temporada 2026 ya terminada. Ahora están las tres:
+
+| Temporada | Carreras | Vueltas | Limpias | Peticiones |
+|---|---|---|---|---|
+| 2024 | 24 de 24 | 26.629 | 19.438 (73,0 %) | 0 (caché) |
+| 2025 | 24 de 24 | 26.265 | 19.592 (74,6 %) | 170 |
+| 2026 | 23 de 25 | 26.907 | 18.864 (70,1 %) | 161 |
+
+De 2026 faltan dos porque Sakhir y Yeda vienen con `is_cancelled: true` y pedirles vueltas
+devuelve 404. Las dos herramientas de temporada ya las filtraban.
+
+**Degradación pura por compuesto** (s/vuelta, error agrupado por stint, veredicto de la
+imposición entre paréntesis):
+
+| Compuesto | 2024 | 2025 | 2026 |
+|---|---|---|---|
+| HARD | 0,047 ±0,003 (NO VALIDADA) | 0,030 ±0,004 (NO VALIDADA) | 0,040 ±0,005 (NO VALIDADA) |
+| MEDIUM | 0,046 ±0,004 (NO VALIDADA) | 0,038 ±0,003 (NO VALIDADA) | 0,047 ±0,005 (DEFENDIBLE) |
+| SOFT | 0,097 ±0,010 (DEFENDIBLE) | 0,072 ±0,005 (DEFENDIBLE) | 0,027 ±0,006 (DEFENDIBLE) |
+| I² entre circuitos, HARD | 97,7 % | 95,7 % | 94,4 % |
+
+Dos cosas para repetir en cualquier informe:
+
+1. **En 2026 el SOFT degrada menos que el HARD** (0,027 contra 0,040), con veredicto favorable en
+   los dos. Es la única vez que se invierte el orden esperado. **No digas que el blando de 2026
+   aguanta más**: también cabe que la asignación de compuestos del reglamento 2026 haya corrido
+   la escala y que ese SOFT no sea el SOFT de 2024. Separarlo pide el compuesto base (C1-C5) por
+   carrera, que OpenF1 no publica.
+2. **I² no baja de 94 % en ninguna temporada.** La heterogeneidad entre circuitos de la etapa 6b
+   no era de 2024: es estructural. El promedio de temporada va siempre con su tau.
+
+**La caché se gana el puesto.** Dos carreras de 2025 fallaron con 502 de OpenF1; el reintento con
+los mismos argumentos costó **13 peticiones en vez de 170**. Y `cache.ttl_de` ahora mira el
+`date_end` de la sesión: menos de 48 h vence en 1 hora, porque OpenF1 todavía está completando
+una carrera recién corrida.
+
+## Lo que cuesta parar en boxes (13 dic 2026, etapa 7)
+
+`costo_neto_de_parada` es la octava herramienta. Mide los segundos que pierde quien para
+**contra su propio ritmo en el mismo stint**: compara la vuelta de entrada y la de salida contra
+las 5 vueltas utilizables más cercanas del mismo piloto en el mismo stint, y suma las dos
+pérdidas. No es `lane_duration` —el tiempo en el carril de boxes— y la diferencia importa.
+
+Sobre las tres temporadas: **2.586 paradas, 1.828 medibles (70,7 %), 1.497 en carrera normal.**
+
+| Cifra | Valor |
+|---|---|
+| Costo neto mediano, carrera normal | **22,85 s** |
+| Rango por circuito (≥15 paradas) | 19,1 s (Spa) a 28,2 s (Imola) |
+| Vuelta de entrada | +3,98 s (p25 2,72 · p75 5,29) |
+| Vuelta de salida | +19,14 s (p25 16,97 · p75 21,21) |
+| Vuelta de calentamiento | **−0,11 s** (p25 −0,50 · p75 +0,33) |
+| Amortización mediana | 15,6 vueltas |
+| Paradas bajo neutralización | 331, mediana 21,96 s |
+
+Cuatro cosas para repetir en cualquier informe:
+
+1. **La vuelta de calentamiento no cuesta nada medible.** −0,11 s sobre 1.497 paradas. El costo
+   entero está en la vuelta de salida, que es carril de boxes, no goma fría. Si alguien pide
+   "cuánto cuesta calentar el neumático", la respuesta medida es: nada que se vea en el reloj.
+2. **`lane_duration` acierta en promedio y falla por circuito.** Mediana de la diferencia parada
+   a parada: solo −0,12 s. Pero por circuito va de **−8,21 s en Silverstone** a **+3,22 s en
+   Melbourne**. Para decidir un undercut de 2 s, usar `lane_duration` no sirve.
+3. **Parar bajo safety car no es gratis: 21,96 s contra 22,85 s.** Menos de 1 s. Y ojo con el
+   salto de interpretación: esto está medido en **segundos perdidos contra quien no paró**, no en
+   posiciones. La ventaja real de la neutralización es que se pierden menos *posiciones* por el
+   mismo tiempo, y eso esta herramienta no lo mide.
+4. **El tráfico no mostró el efecto que dice el folclore, y el propio test lo desmiente.** De
+   1.493 paradas con gap medido, 285 salieron a menos de 1,5 s del carro de adelante. La ganancia
+   por vuelta baja de 1,29 a 1,20 s — en la dirección esperada pero chica. **Al apretar el umbral
+   a 0,5 s el efecto desaparece** (1,27 contra 1,27): si fuera pérdida aerodinámica, a 0,5 s
+   tendría que ser peor. Parece composición —quién para cerca de quién—, no aerodinámica.
+   **No uses `salio_en_trafico` como filtro causal.**
+
+**`race_control` no sirve para detectar neutralizaciones.** En las 71 carreras marcó 873 vueltas;
+el campo se frenó de verdad en 254. Son 3,4 veces más banderas que neutralizaciones, porque marca
+amarillas locales igual que safety cars. La herramienta decide por el **reloj del campo** (15 %
+más lento que lo típico) y deja la bandera solo como dato.
+
+**Cuándo se niega a medir.** Si en la vuelta de la parada hay menos de 5 carros con tiempo fuera
+de boxes, no existe el contrafáctico y la parada se descarta con motivo `sin_ritmo_de_campo`. Eso
+pasa en banderas rojas y paradas en masa: en Silverstone 2024 descarta 31 de 45. Es pérdida de
+cobertura a propósito; antes de ese chequeo Interlagos 2024 reportaba 1.539,91 s con toda
+seriedad.
+
+Salida: `salidas/f1_paradas_2024_2026.csv`, 2.586 filas, una por parada.
+
 ## Cómo correr
 
 ```bash
@@ -281,14 +379,15 @@ US$0,793. Topes de seguridad: `MAX_TURNOS=40`, `PRESUPUESTO_USD=2`.
    porque el coeficiente por vuelta restante mezcla combustible con evolución de pista. **Lo que
    falta para cerrarlo es una covariable de evolución de pista** —ritmo del líder vuelta a vuelta
    o temperatura— y con eso el coeficiente se separa en dos.
-3. **`costo_neto_de_parada(session_key)`.** Generalizar a las 40 paradas lo que el agente hizo
-   a mano con un piloto en Hungría (comparar vuelta de entrada y de salida contra el ritmo
-   propio: 21,5 s observados contra 22,1 s de `lane_duration`). El simulador de la fase 3
-   necesita el tiempo neto perdido, no `lane_duration`.
-4. **Contexto de tráfico** con los endpoints `intervals` y `position`: marcar cada vuelta con
-   "¿tenía un carro a menos de 1,5 s adelante?". Convierte en filtro lo que hoy el agente
-   deja anotado como "a revisar", y permite reemplazar el tosco `ritmo_atipico` (107 % del
-   mejor propio) por mediana del stint + bandera de tráfico.
+3. ~~**`costo_neto_de_parada(session_key)`**~~ y ~~**contexto de tráfico**~~. **Hechos el 13
+   dic 2026** (etapa 7). 1.497 paradas medidas en las tres temporadas. Lo que queda abierto es
+   que en 25 de 71 carreras más de la mitad de las paradas no se puede medir, porque cayeron en
+   vueltas donde paró media parrilla y no queda nadie contra quien comparar. **Ese límite no se
+   arregla con más datos de OpenF1: es la carrera, no la API.**
+4. **Reemplazar `ritmo_atipico` por mediana del stint + bandera de tráfico.** El filtro del
+   107 % del mejor propio sigue siendo tosco y borra vueltas buenas: en Silverstone 2024 dejaba
+   1 parada de 45 calculable. La herramienta de paradas ya no lo usa —se hizo su propia regla de
+   vueltas utilizables— pero `tabla_vueltas` y las dos de degradación sí.
 5. **`validar_por_carreras(session_keys[], modelo)`**: validación dejando una carrera afuera,
    con MAE por carrera contra la línea base. Mientras no exista, "mi modelo es mejor" no es
    verificable.
@@ -367,3 +466,11 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
   no sobrevive entre peticiones. La misión completa se va a Modal. De paso se destapó que la
   instancia creada (1 OCPU, 12 GB, Ubuntu 20.04) no era la pedida (2 OCPU, 16 GB, 24.04): la
   consola de Oracle muestra lo que pides, no lo que tienes.
+- **13 dic 2026** — Etapa 6c: temporadas 2025 y 2026 bajadas y medidas; `cache.ttl_de` ahora
+  vence en 1 hora lo de las últimas 48 h. I² por encima de 94 % en las tres temporadas: la
+  heterogeneidad entre circuitos es estructural, no un accidente de 2024.
+- **13 dic 2026** — Etapa 7: `costo_neto_de_parada`, octava herramienta, con perfil de vueltas y
+  contexto de tráfico. 22,85 s de costo neto mediano. Tres cifras absurdas la corrigieron antes
+  de que sirviera (Yeda 119 s, Hungría con banderas que no eran neutralizaciones, Interlagos
+  1.539 s), y el resultado del tráfico salió **negativo**: el efecto no crece al apretar el
+  umbral, así que no es aerodinámica.
