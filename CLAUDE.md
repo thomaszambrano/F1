@@ -39,7 +39,7 @@ Esto es deliberado, no una limitación pendiente de arreglar: el agente no puede
 número ni un método, y cada cifra del informe es trazable a una llamada de herramienta. Si en
 el futuro se le da Bash para explorar modelos de ML, se gana flexibilidad y se pierde eso.
 
-## Las 6 herramientas
+## Las 7 herramientas
 
 ```
 buscar_sesiones(year?, pais?, circuito?, tipo?)        → session_key (SIEMPRE primero)
@@ -48,6 +48,7 @@ exportar_openf1_csv(endpoint, filtros, nombre_archivo) → CSV sin pasar por el 
 tabla_vueltas(session_key, nombre_archivo?, umbral_ritmo?)
 construir_temporada(year, tipo?, umbral_ritmo?, max_carreras?, desde?, csv_por_carrera?)
 degradacion_por_compuesto(session_key, umbral_ritmo?, min_vueltas?, nombre_archivo?)
+degradacion_multicarrera(session_keys?, year?, tipo?, umbral_ritmo?, min_vueltas_carrera?, ...)
 ```
 
 - `tabla_vueltas` hace 5 peticiones (sessions, laps, stints, pit, race_control, drivers), une
@@ -68,6 +69,15 @@ degradacion_por_compuesto(session_key, umbral_ritmo?, min_vueltas?, nombre_archi
   algún piloto hizo dos o más stints del mismo compuesto—, que es la condición que decide si la
   degradación pura es estimable. Es resumible: `desde=N` y, si se corta, lo ya bajado sale de
   la caché.
+
+- `degradacion_multicarrera` es la única que puede dar una cifra pura en carreras donde una sola
+  carrera no alcanza. Pone un **intercepto por cada (carrera, piloto)**, **agrupa los errores por
+  stint**, estima el coeficiente por vuelta restante una sola vez con todo el calendario y se lo
+  **impone** a cada carrera con una identidad exacta de MCO (error por método delta). Encima trae
+  dos bloques que son el punto de la herramienta: `validacion_del_metodo`, que compara la cifra
+  impuesta contra la local donde las dos existen y **emite un veredicto** (`DEFENDIBLE`,
+  `NO VALIDADA`, `SIN EVIDENCIA`), y `heterogeneidad_entre_circuitos`, con Q de Cochran, I² y
+  tau. Devuelve `por_carrera` resumido a propósito: las 16 columnas van al CSV.
 
 Para probar cualquiera sin gastar tokens de modelo:
 
@@ -207,6 +217,33 @@ Entregables en `salidas/` (informes de 19-22 KB con 11 secciones cada uno) y las
 completas de las dos corridas en `docs/corridas/`. El grafo del razonamiento del agente
 —qué decidió y en qué orden— está en `docs/razonamiento-del-agente.html`.
 
+## Varias carreras a la vez (12 dic 2026, etapa 6b)
+
+`degradacion_multicarrera year=2024` sobre las 22 carreras utilizables, **0 peticiones a la red**
+(todo de Redis):
+
+| Compuesto | Vueltas | Stints | Promedio s/vuelta | Agrupado por stint | Ingenuo | I² entre circuitos | tau | Imposición |
+|---|---|---|---|---|---|---|---|---|
+| HARD | 10.816 | 454 | 0,047 | ±0,003 | ±0,001 | 97,7 % | 0,038 | **NO VALIDADA** (4/11) |
+| MEDIUM | 6.576 | 417 | 0,046 | ±0,004 | ±0,002 | 98,0 % | 0,059 | **NO VALIDADA** (6/12) |
+| SOFT | 1.331 | 118 | 0,097 | ±0,010 | ±0,004 | 91,8 % | 0,050 | DEFENDIBLE (5/6) |
+| INTERMEDIATE | 715 | 36 | −0,048 | ±0,009 | ±0,005 | — | — | SIN EVIDENCIA |
+
+Cuatro cosas de aquí hay que repetirlas en cualquier informe que use estas cifras:
+
+1. **El error ingenuo mentía por 2 a 3 veces.** Agrupar por stint triplica el error del HARD. La
+   cifra no cambia; la banda sí.
+2. **Sin efectos fijos el HARD da −0,189 s/vuelta**, o sea mejora con la edad. Un sesgo de
+   composición de −0,236, cinco veces el efecto medido: los carros rápidos hacen stints largos de
+   duro y los lentos stints cortos.
+3. **No existe "la degradación del duro".** tau 0,038 contra un promedio de 0,047, y un rango de
+   −0,104 (Montreal) a 0,107 (Silverstone). Citar el promedio sin tau es engañoso.
+4. **`efecto_combustible_seg_por_vuelta_restante` no es solo combustible:** las vueltas restantes
+   bajan mientras la pista se engoma, así que mezcla aligeramiento con evolución de pista. El
+   aligeramiento es parejo entre circuitos, la evolución no, y por eso la imposición no se valida
+   en HARD ni MEDIUM. **Imola HARD se recupera en 0,069 [0,056, 0,081], pero va reportada como
+   aproximada, no como pura.**
+
 ## Cómo correr
 
 ```bash
@@ -238,10 +275,12 @@ US$0,793. Topes de seguridad: `MAX_TURNOS=40`, `PRESUPUESTO_USD=2`.
 1. ~~**Temporada en vez de carrera + caché.**~~ **Hecho el 10 dic 2026** (etapa 6), con una
    decisión distinta a la que decía este plan: la caché quedó en **Redis en RAM**, no en SQLite
    en disco. `construir_temporada` existe y la temporada 2024 completa está en `salidas/`.
-2. **`degradacion_multicarrera(session_keys[], covariables=[...])`** con efecto fijo por
-   carrera y por piloto. Es lo único que rompe la colinealidad combustible/desgaste, y
-   convierte la cifra de la fase 2 en una estimación con banda de error honesta. Comparte
-   plomería con el punto 1: **hacerlos juntos**.
+2. ~~**`degradacion_multicarrera`** con efecto fijo por carrera y por piloto.~~ **Hecha el 12
+   dic 2026** (etapa 6b). Rompe la colinealidad a medias: da una cifra para los circuitos que
+   solos no podían, pero su propia prueba de validación dice `NO VALIDADA` en HARD y MEDIUM,
+   porque el coeficiente por vuelta restante mezcla combustible con evolución de pista. **Lo que
+   falta para cerrarlo es una covariable de evolución de pista** —ritmo del líder vuelta a vuelta
+   o temperatura— y con eso el coeficiente se separa en dos.
 3. **`costo_neto_de_parada(session_key)`.** Generalizar a las 40 paradas lo que el agente hizo
    a mano con un piloto en Hungría (comparar vuelta de entrada y de salida contra el ritmo
    propio: 21,5 s observados contra 22,1 s de `lane_duration`). El simulador de la fase 3
@@ -317,6 +356,12 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
   refutación de la hipótesis de que dos paradas romperían la colinealidad). Se relajó el
   chequeo de credenciales para aceptar la sesión local de Claude Code. Se separó el código de
   F1 del taller original (`comun.py`) y se trajo todo a este repo.
+- **12 dic 2026** — Etapa 6b: `degradacion_multicarrera`, séptima herramienta. Errores agrupados
+  por stint, efecto fijo por (carrera, piloto), imposición del coeficiente por vuelta restante con
+  método delta, y dos bloques que la herramienta usa para falsearse sola: validación de la
+  imposición con veredicto, y meta-análisis entre circuitos. Resultado honesto: la imposición
+  **no se valida** en HARD ni MEDIUM porque ese coeficiente mezcla combustible con evolución de
+  pista.
 - **12 dic 2026** — Etapa 0 cerrada con una medición, no con una suposición: Granite sobre la
   instancia de Oracle hace el prefill 10 veces más lento que el umbral, y la caché de prefijo
   no sobrevive entre peticiones. La misión completa se va a Modal. De paso se destapó que la

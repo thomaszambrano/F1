@@ -52,6 +52,24 @@ restante —consistente en las dos carreras y del orden físico correcto (≈1,7
 **declara cuándo el combustible no es identificable** en vez de devolver un número de todos
 modos.
 
+### Con la temporada entera: la cifra existe, pero el método no se valida
+
+`degradacion_multicarrera` junta las 22 carreras utilizables de 2024 con un intercepto por cada
+(carrera, piloto) y **errores agrupados por stint**, estima el coeficiente por vuelta restante
+una sola vez con todo el calendario y se lo impone a cada circuito. Eso le devuelve una cifra a
+Imola (**duro 0,069 s/vuelta, IC [0,056, 0,081]**), pero la propia prueba de validación de la
+herramienta —comparar la cifra impuesta contra la local donde las dos existen— sale
+**`NO VALIDADA`**: solo 4 de 11 carreras coinciden dentro de su intervalo en el duro, y 6 de 12
+en el medio.
+
+La razón no es de código: **el coeficiente por vuelta restante no es solo combustible.** Las
+vueltas restantes bajan mientras la pista se engoma, así que mezcla el carro que se aligera con
+la pista que mejora. El aligeramiento es parejo entre circuitos; la evolución de pista no, y por
+eso Montreal, Jeddah y Lusail dan pendientes negativas. Otros dos resultados del mismo cálculo:
+sin efectos fijos el duro sale en **−0,189 s/vuelta** (un sesgo de composición de −0,236: cinco
+veces el efecto medido), y la dispersión real entre circuitos —tau 0,038 contra un promedio de
+0,047, I² de 97,7 %— dice que **«la degradación del duro» no es un número solo**.
+
 Informes completos en [`salidas/`](salidas/), trazas de las dos corridas en
 [`docs/corridas/`](docs/corridas/) y el grafo del razonamiento del agente en
 `docs/razonamiento-del-agente.html`.
@@ -70,7 +88,7 @@ Para facturar contra una API key, copia `.env.example` a `.env` y pon `ANTHROPIC
 Para probar las herramientas sin gastar tokens de modelo:
 
 ```bash
-uv run datos_f1.py                                        # lista las 6 herramientas
+uv run datos_f1.py                                        # lista las 7 herramientas
 uv run datos_f1.py ver tabla_vueltas                      # esquema de una herramienta
 uv run datos_f1.py buscar_sesiones year=2024 circuito=Monza tipo=Race
 uv run datos_f1.py tabla_vueltas session_key=9515
@@ -84,14 +102,15 @@ Para analizar otra carrera **solo se cambia la línea `CARRERA:`** de `mision_de
 
 | Archivo | Qué contiene |
 |---|---|
-| `datos_f1.py` | Servidor MCP en proceso: 6 herramientas. **Cómo** se consultan los datos y se calcula. |
+| `datos_f1.py` | Servidor MCP en proceso: 7 herramientas. **Cómo** se consultan los datos y se calcula. |
 | `agente.py` | System prompt y bucle del agente. **Cómo** trabaja un analista. |
 | `mision_degradacion.md` | **Qué** se investiga en este caso. |
 | `comun.py` | Utilidades: respuesta MCP, errores, nombres de archivo, modo prueba. |
 | `cache.py` | Caché de OpenF1 en **Redis, solo en RAM**, con respaldo en memoria si Redis no está. |
 
-Las 6 herramientas: `buscar_sesiones`, `consultar_openf1`, `exportar_openf1_csv`,
-`tabla_vueltas`, `construir_temporada`, `degradacion_por_compuesto`.
+Las 7 herramientas: `buscar_sesiones`, `consultar_openf1`, `exportar_openf1_csv`,
+`tabla_vueltas`, `construir_temporada`, `degradacion_por_compuesto`,
+`degradacion_multicarrera`.
 
 El agente corre **sin Bash y sin ejecutar código**: solo `Read`, `Write`, `Edit` y las
 herramientas MCP. Por eso todo el cálculo (unir 5 endpoints, 7 reglas de exclusión, mínimos
@@ -112,7 +131,7 @@ por carrera (lo único que rompe de verdad la colinealidad combustible/neumátic
 permitiría recuperar la cifra pura de Imola imponiendo un coeficiente identificado fuera de esa
 carrera), costo neto de parada, contexto de tráfico y validación dejando carreras afuera.
 
-En paralelo corre una segunda pista: montar estas mismas 5 herramientas MCP bajo un runtime de
+En paralelo corre una segunda pista: montar estas mismas 7 herramientas MCP bajo un runtime de
 pesos abiertos (BeeAI + Granite 4) y comparar costo y fidelidad contra Claude con el mismo set
 de evaluación. El plan completo, con sus dependencias, está en
 [`docs/plan-de-ejecucion.md`](docs/plan-de-ejecucion.md).
