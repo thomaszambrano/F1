@@ -34,6 +34,7 @@ Este plan ordena las dos cosas en un solo camino y dice qué bloquea a qué.
 | Contexto de tráfico | No existe |
 | Validación entre carreras | No existe |
 | Set de evaluación del agente | No existe |
+| Servidor propio para el agente (etapa 0) | **Medido el 12 dic 2026: no alcanza.** Prefill a 34 tok/s en `E5.Flex` de 1 OCPU; el umbral pedía 20k tokens en 60 s y dio 597 s. La misión completa se va a Modal |
 | Fases 2 a 5 | Nada escrito |
 
 ## Cómo se versiona esto: una rama por etapa
@@ -89,27 +90,73 @@ resultado decide la arquitectura.
 > registro— y por qué el puerto 11434 no se abre nunca en el firewall.
 
 - [x] Cuenta en Oracle Cloud, región base con soporte de Ampere A1, capacidad on-demand.
-- [x] **Instancia creada el 12 dic 2026, pero AMD y no ARM:** `VM.Standard.E5.Flex`, 2 OCPU,
-      16 GB, Ubuntu 24.04 x86_64, ante la falta de capacidad de A1. **No es Always Free** —la
-      única x86 que lo es son los `E2.1.Micro` de 1 GB— así que la paga el crédito de prueba y
-      se acaba con los 30 días (≈US$0,12/hora ≈ US$88/mes si se pasa a Pay As You Go). La
-      medición igual sirve, y además sirve *mejor*: la AMD es la máquina rápida de las dos
-      (4 vCPU con AVX-512 contra 2 núcleos Ampere), así que **si ahí no pasa, en la ARM tampoco
-      pasaría** y la etapa queda resuelta sin perseguir capacidad de A1. Si pasa, la cifra es una
-      **cota superior** y la frase «vive gratis en Oracle» queda pendiente de repetir en A1.
+- [x] **Instancia creada el 12 dic 2026, AMD y no ARM, y más chica de lo pedido:** se pidió
+      `VM.Standard.E5.Flex` con 2 OCPU, 16 GB y Ubuntu 24.04; la metadata de la instancia
+      (`169.254.169.254/opc/v2/instance/`) reporta **1 OCPU, 12 GB y Ubuntu 20.04.6**, CPU
+      `AMD EPYC 9J14` = 1 núcleo Zen 4 con SMT, AVX-512 completo, sin swap, en `us-ashburn-1`
+      AD-1. **No es Always Free** —la única x86 que lo es son los `E2.1.Micro` de 1 GB— así que
+      la paga el crédito de prueba y se acaba con los 30 días (≈US$0,071/hora ≈ US$51/mes con
+      esta configuración, si se pasa a Pay As You Go). Con 1 OCPU se cae el argumento de
+      falsación que tenía escrito el plan: la AMD ya no es la máquina rápida de las dos. Lo
+      salva el margen del resultado, no el razonamiento. Ver la guía paso a paso.
 - [ ] VM `VM.Standard.A1.Flex` dentro del límite Always Free vigente: **2 OCPU y 12 GB**
       (el 4/24 que repiten las guías se redujo en 2026). **Confirmado el 9 dic 2026** contra
       varias fuentes: el tope son 1.500 OCPU-hora y 9.000 GB-hora al mes. La página oficial de
       Oracle todavía mostraba la cifra vieja, así que **manda lo que diga la consola**.
-- [ ] Ollama con la configuración de `scripts/docker-compose.granite.yml` (ojo:
-      `KEEP_ALIVE` alto, **no** `0`).
-- [ ] `ibm/granite4:tiny-h` descargado (7B totales, 1B activos, híbrido Mamba-2).
+- [x] Ollama con la configuración de `scripts/docker-compose.granite.yml` (ojo:
+      `KEEP_ALIVE` alto, **no** `0`). Levantado el 12 dic 2026 sobre Docker CE 28.1.1 +
+      compose v2.35.1 del repo oficial, porque `docker-compose-v2` no existe en focal.
+      Ollama 0.40.22, puerto solo en `127.0.0.1`.
+- [x] `ibm/granite4:tiny-h` descargado (7B totales, 1B activos, híbrido Mamba-2).
       **Confirmado el 9 dic 2026:** el tag existe, 4,2 GB de descarga y 6,94 B de parámetros,
       así que cabe en 12 GB con margen para el contexto de 32k. Si el `pull` falla, el
       respaldo es `ibm/granite4:micro-h` (3,19 B, 1,9 GB).
-- [ ] `scripts/medir_ollama.py` ejecutado y su salida pegada aquí abajo.
+- [x] `scripts/medir_ollama.py` ejecutado y su salida pegada aquí abajo.
 
-**Resultado de la medición:** _(pendiente)_
+**Resultado de la medición (12 dic 2026, `E5.Flex` 1 OCPU / 12 GB, `ibm/granite4:tiny-h`):**
+
+| Medición | Valor |
+|---|---|
+| Generación (prompt corto) | **21,0 tok/s** — pasa el umbral de 10 |
+| Prefill en frío, 16.386 tokens | **489,0 s** → **33,5 tok/s** |
+| Prefill con el mismo prefijo, otra pregunta | **480,6 s** → 34,1 tok/s |
+| Caché de prefijo | **NO funciona**: 480,6 s contra 489,0 s en frío, 1,7 % de ahorro |
+| Carga del modelo en RAM | 19,9 s (una sola vez, con `KEEP_ALIVE=30m`) |
+| Extrapolación al umbral | 20k tokens de prefill en **597 s** |
+
+```
+  Umbral fijado antes de medir: prefill de 20k tokens en menos de 60 s
+  Medido: 20k tokens en 597 s  ->  NO PASA
+```
+
+**Veredicto: NO PASA, por un factor de ~10.** No es un resultado de frontera, y por eso la
+conclusión sí se extiende más allá de esta máquina concreta: la ARM Always Free tiene el doble
+de núcleos físicos pero no tiene AVX-512, así que en el mejor de los casos optimista duplicaría
+el prefill y seguiría a 5× del umbral. Subir esta misma instancia a los 2 OCPU que se habían
+pedido tampoco alcanza: ~300 s contra los 60 s de la regla. **Se cierra la etapa con la rama
+«Oracle queda solo para tareas de un turno; la misión completa se va a Modal (etapa 5)».** No
+hace falta perseguir capacidad de A1 ni re-medir con 2 OCPU.
+
+Tres cosas que la medición enseñó y que no estaban en la hipótesis:
+
+1. **El cuello de botella es el prefill, no la generación.** Generar va a 21 tok/s, que es
+   usable. Leer la entrada va a 34 tok/s, y el agente lee mucho más de lo que escribe. Confirma
+   la premisa con la que se diseñó `medir_ollama.py`: medir tok/s de generación —el número que
+   publica todo el mundo— habría dado un «sí» falso.
+2. **La caché de prefijo no sobrevivió entre peticiones**, que era la variable señalada como la
+   más pesada. Con el mismo prefijo de 16.386 tokens y solo la pregunta final distinta, el
+   segundo prefill costó lo mismo que el primero. La causa más probable es que `tiny-h` es
+   **híbrido Mamba-2**: el estado recurrente no se puede rebobinar a un prefijo como sí se
+   rebobina una caché de KV, así que cambiar el final obliga a reconstruirlo entero. **Es una
+   hipótesis, no está verificada**: faltaría repetir con un modelo denso del mismo tamaño para
+   separar «es el modelo» de «es el servidor». Importa para la etapa 5, al elegir modelo para
+   la GPU, no para cerrar esta.
+3. **Sin caché, el costo crece al cuadrado.** La misión de 10 turnos del script pasa de 52 min
+   (con caché) a 276 min (sin caché). Aun si Oracle fuera 10 veces más rápida, un agente que
+   reprocesa toda la conversación en cada turno es inviable: el problema no sería la máquina.
+
+Lo medido vale para `granite4:tiny-h` en esta instancia. No dice nada sobre modelos más chicos
+(`micro-h`, 1,9 GB) para tareas de un turno, que siguen siendo una opción razonable en Oracle.
 
 **Regla de decisión, fijada antes de medir:**
 
