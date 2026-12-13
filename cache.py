@@ -12,9 +12,13 @@ Decisiones de diseño:
     `--save "" --appendonly no`: sin snapshot RDB ni AOF, y sin volumen. La caché es
     puramente RAM y se pierde si el contenedor se reinicia. Es lo pedido, y el costo es
     conocido: tras un reinicio, la primera temporada se vuelve a descargar.
-  - **Sin vencimiento para datos de carreras pasadas.** La vuelta 14 de Imola 2024 no va a
-    cambiar nunca. `sessions` y `meetings` sí vencen (24 h): durante una temporada en curso
-    aparecen sesiones nuevas.
+  - **Sin vencimiento para datos de carreras pasadas, PERO no para la de ayer.** La vuelta 14
+    de Imola 2024 no va a cambiar nunca; la de una carrera que terminó hace tres horas sí,
+    porque OpenF1 sigue completando datos después de la bandera a cuadros. Guardar eso para
+    siempre congela una versión incompleta, que es peor que no tener caché: no se nota. Por eso
+    el vencimiento depende de la ANTIGÜEDAD DE LA SESIÓN, no del endpoint: menos de 48 h desde
+    `date_end` (o fecha futura) vence en 1 h. `sessions` y `meetings` vencen siempre a las 24 h,
+    porque durante una temporada en curso aparecen sesiones nuevas.
   - **Nunca rompe el servidor MCP.** Si Redis no está, se avisa UNA vez por stderr y se
     sigue con el diccionario en memoria de siempre. Una herramienta no debe fallar porque
     falte la caché.
@@ -38,11 +42,14 @@ import gzip
 import json
 import os
 import sys
+from datetime import datetime, timezone
 from typing import Any
 
 PREFIJO = "openf1:v1:"
 TTL_LISTADOS = 24 * 3600      # sessions y meetings: crecen durante la temporada en curso
 TTL_HISTORICO = 0             # el resto: datos de una sesión ya corrida, inmutables
+TTL_RECIENTE = 3600           # sesión de hace menos de 48 h: OpenF1 todavía la está completando
+VENTANA_FRESCA = 48 * 3600
 UMBRAL_GZIP = 8 * 1024        # por debajo de esto, comprimir no paga
 ENDPOINTS_QUE_VENCEN = {"sessions", "meetings"}
 
@@ -50,9 +57,28 @@ _MARCA_JSON = b"J"
 _MARCA_GZIP = b"Z"
 
 
-def ttl_de(endpoint: str) -> int:
+def recien_corrida(fin_sesion: str | None) -> bool:
+    """¿La sesión terminó hace menos de 48 h, o todavía no termina?
+
+    Sin fecha devuelve False: el que llama no sabe de qué sesión es el dato, y para
+    datos históricos —que son casi todos— no vencer es lo correcto.
+    """
+    if not fin_sesion:
+        return False
+    try:
+        fin = datetime.fromisoformat(str(fin_sesion))
+    except (TypeError, ValueError):
+        return False
+    if fin.tzinfo is None:
+        fin = fin.replace(tzinfo=timezone.utc)
+    return (datetime.now(timezone.utc) - fin).total_seconds() < VENTANA_FRESCA
+
+
+def ttl_de(endpoint: str, fin_sesion: str | None = None) -> int:
     """Segundos de vida de la entrada. 0 = sin vencimiento."""
-    return TTL_LISTADOS if endpoint in ENDPOINTS_QUE_VENCEN else TTL_HISTORICO
+    if endpoint in ENDPOINTS_QUE_VENCEN:
+        return TTL_LISTADOS
+    return TTL_RECIENTE if recien_corrida(fin_sesion) else TTL_HISTORICO
 
 
 def _empacar(filas: Any) -> bytes:
@@ -149,14 +175,16 @@ class Cache:
         self.fallos += 1
         return None
 
-    async def guardar(self, clave: str, filas: Any, endpoint: str = "") -> None:
+    async def guardar(
+        self, clave: str, filas: Any, endpoint: str = "", fin_sesion: str | None = None
+    ) -> None:
         self._memoria[clave] = filas
         cliente = await self._cliente()
         if cliente is None:
             return
         try:
             dato = _empacar(filas)
-            ttl = ttl_de(endpoint)
+            ttl = ttl_de(endpoint, fin_sesion)
             await cliente.set(PREFIJO + clave, dato, ex=ttl or None)
             self.guardados += 1
             self.bytes_guardados += len(dato)

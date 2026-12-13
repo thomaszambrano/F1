@@ -70,6 +70,28 @@ sin efectos fijos el duro sale en **−0,189 s/vuelta** (un sesgo de composició
 veces el efecto medido), y la dispersión real entre circuitos —tau 0,038 contra un promedio de
 0,047, I² de 97,7 %— dice que **«la degradación del duro» no es un número solo**.
 
+### Lo que cuesta parar en boxes: 22,85 s, y tres hallazgos que contradicen al folclore
+
+`costo_neto_de_parada` mide los segundos que pierde quien para **contra su propio ritmo en el
+mismo stint**, no el tiempo en el carril de boxes. Sobre las tres temporadas: **2.586 paradas,
+1.828 medibles (70,7 %), 1.497 en carrera normal, 22,85 s de mediana** y un rango por circuito de
+**19,1 s en Spa a 28,2 s en Imola**.
+
+- **La vuelta de calentamiento no cuesta nada medible**: −0,11 s de mediana sobre 1.497 paradas.
+  Todo el costo está en la vuelta de salida (+19,14 s), que es carril de boxes, no goma fría.
+- **Parar bajo safety car no es gratis**: 21,96 s contra 22,85 s, menos de 1 s de diferencia. La
+  ventaja real está en las *posiciones*, y eso la herramienta no lo mide.
+- **El tráfico no mostró pérdida aerodinámica.** Salir a menos de 1,5 s del carro de adelante
+  baja la ganancia por vuelta de 1,29 a 1,20 s, pero **al apretar el umbral a 0,5 s el efecto
+  desaparece** (1,27 contra 1,27). Si el mecanismo fuera aerodinámico, a 0,5 s tendría que ser
+  peor. Parece composición, no aerodinámica, y queda declarado como tal.
+
+Y una advertencia de método: **`race_control` no sirve para detectar neutralizaciones.** En las 71
+carreras marcó 873 vueltas y el campo se frenó de verdad en 254, porque marca amarillas locales
+igual que safety cars. La herramienta decide por el reloj del campo y, cuando no hay al menos 5
+carros con tiempo de vuelta normal, **se niega a medir** en vez de inventarse una referencia: en
+Silverstone 2024 eso descarta 31 de 45 paradas.
+
 Informes completos en [`salidas/`](salidas/), trazas de las dos corridas en
 [`docs/corridas/`](docs/corridas/) y el grafo del razonamiento del agente en
 `docs/razonamiento-del-agente.html`.
@@ -88,7 +110,7 @@ Para facturar contra una API key, copia `.env.example` a `.env` y pon `ANTHROPIC
 Para probar las herramientas sin gastar tokens de modelo:
 
 ```bash
-uv run datos_f1.py                                        # lista las 7 herramientas
+uv run datos_f1.py                                        # lista las 8 herramientas
 uv run datos_f1.py ver tabla_vueltas                      # esquema de una herramienta
 uv run datos_f1.py buscar_sesiones year=2024 circuito=Monza tipo=Race
 uv run datos_f1.py tabla_vueltas session_key=9515
@@ -102,15 +124,15 @@ Para analizar otra carrera **solo se cambia la línea `CARRERA:`** de `mision_de
 
 | Archivo | Qué contiene |
 |---|---|
-| `datos_f1.py` | Servidor MCP en proceso: 7 herramientas. **Cómo** se consultan los datos y se calcula. |
+| `datos_f1.py` | Servidor MCP en proceso: 8 herramientas. **Cómo** se consultan los datos y se calcula. |
 | `agente.py` | System prompt y bucle del agente. **Cómo** trabaja un analista. |
 | `mision_degradacion.md` | **Qué** se investiga en este caso. |
 | `comun.py` | Utilidades: respuesta MCP, errores, nombres de archivo, modo prueba. |
 | `cache.py` | Caché de OpenF1 en **Redis, solo en RAM**, con respaldo en memoria si Redis no está. |
 
-Las 7 herramientas: `buscar_sesiones`, `consultar_openf1`, `exportar_openf1_csv`,
+Las 8 herramientas: `buscar_sesiones`, `consultar_openf1`, `exportar_openf1_csv`,
 `tabla_vueltas`, `construir_temporada`, `degradacion_por_compuesto`,
-`degradacion_multicarrera`.
+`degradacion_multicarrera`, `costo_neto_de_parada`.
 
 El agente corre **sin Bash y sin ejecutar código**: solo `Read`, `Write`, `Edit` y las
 herramientas MCP. Por eso todo el cálculo (unir 5 endpoints, 7 reglas de exclusión, mínimos
@@ -122,16 +144,18 @@ está en [`CLAUDE.md`](CLAUDE.md), que Claude Code lee automáticamente al abrir
 
 ## Qué falta
 
-La temporada 2024 completa ya está (24 carreras, 26.629 vueltas, 19.438 limpias) y la caché vive
-en Redis en RAM, así que la segunda corrida de cualquier carrera no le pide nada a OpenF1.
+Las temporadas **2024, 2025 y 2026** están completas (71 carreras, 79.801 vueltas, 57.894
+limpias) y la caché vive en Redis en RAM, así que la segunda corrida de cualquier carrera no le
+pide nada a OpenF1. La degradación multicarrera, el costo neto de parada y el contexto de
+tráfico ya existen.
 
+Por orden, lo que falta: una **covariable de evolución de pista** (ritmo del líder vuelta a
+vuelta, o temperatura) para separar el combustible de la pista que se engoma —es lo único que
+cerraría el `NO VALIDADA`—, reemplazar el filtro tosco del 107 % por mediana del stint más
+bandera de tráfico, y **validación dejando carreras afuera**, sin la cual «mi modelo es mejor»
+no es verificable.
 
-Por orden: degradación multicarrera con efectos fijos
-por carrera (lo único que rompe de verdad la colinealidad combustible/neumático, y lo que
-permitiría recuperar la cifra pura de Imola imponiendo un coeficiente identificado fuera de esa
-carrera), costo neto de parada, contexto de tráfico y validación dejando carreras afuera.
-
-En paralelo corre una segunda pista: montar estas mismas 7 herramientas MCP bajo un runtime de
+En paralelo corre una segunda pista: montar estas mismas 8 herramientas MCP bajo un runtime de
 pesos abiertos (BeeAI + Granite 4) y comparar costo y fidelidad contra Claude con el mismo set
 de evaluación. El plan completo, con sus dependencias, está en
 [`docs/plan-de-ejecucion.md`](docs/plan-de-ejecucion.md).
