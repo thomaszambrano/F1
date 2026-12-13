@@ -72,33 +72,49 @@ Ante «Out of host capacity» repetido en A1, es tentador crear lo que sí hay: 
 Always Free**, y conviene tenerlo claro desde el primer día en vez de descubrirlo con un correo
 de facturación:
 
-| | ARM `A1.Flex` | AMD `E5.Flex` 2 OCPU / 16 GB |
+| | ARM `A1.Flex` | AMD `E5.Flex`, la que salió de verdad |
 |---|---|---|
 | Always Free | **Sí**, 2 OCPU y 12 GB | **No.** La única x86 Always Free es `E2.1.Micro`: 1 GB de RAM, no corre un 7B |
 | Qué la paga | Nada, no caduca | El crédito de prueba de ~US$300, que **muere con los 30 días** |
-| Después del día 30 | Sigue viva | Se apaga (o factura ~US$0,12/hora ≈ US$88/mes si pasas a Pay As You Go) |
-| CPU real | 2 OCPU = **2 núcleos** Ampere, sin SMT | 2 OCPU = **4 vCPU** Zen 4, con AVX-512 |
-| RAM | 12 GB | 16 GB |
+| Después del día 30 | Sigue viva | Se apaga (o factura, si pasas a Pay As You Go) |
+| CPU real | 2 OCPU = **2 núcleos** Ampere, sin SMT | 1 OCPU = **2 vCPU** = 1 núcleo Zen 4 con SMT, `AMD EPYC 9J14` |
+| AVX-512 | No existe en Ampere | Sí, juego completo: `avx512_vnni`, `avx512_bf16` |
+| RAM | 12 GB | 12 GB |
+| Swap | — | **Ninguna** |
 
-Precios de referencia (`E5.Flex`): US$0,039318 por OCPU-hora y US$0,0026212 por GB-hora, o sea
-2 OCPU + 16 GB ≈ **US$0,12/hora**. Confírmalo en el Cost Estimator de la consola antes de
-confiar en esta cifra, y pon la alarma de presupuesto del final de esta guía: si alguna vez
-llega, es que dejaste de estar en lo gratis.
+Precios de referencia (`E5.Flex`): US$0,039318 por OCPU-hora y US$0,0026212 por GB-hora. Con
+1 OCPU y 12 GB eso da ≈ **US$0,071/hora ≈ US$51/mes**; con 2 OCPU y 16 GB serían ≈ US$0,12/hora
+≈ US$88/mes. Confírmalo en el Cost Estimator de la consola antes de confiar en estas cifras, y
+pon la alarma de presupuesto del final de esta guía: si alguna vez llega, es que dejaste de
+estar en lo gratis.
 
-**Por qué igual vale la pena medir ahí, y qué significa el resultado.** La AMD es la máquina
-*más rápida* de las dos: cuatro hilos contra dos núcleos, y AVX-512, que es justo donde
-`llama.cpp` tiene sus mejores kernels. Entonces:
+**Verifica el shape desde dentro, no desde el formulario.** El 12 dic 2026 se pidieron 2 OCPU y
+16 GB sobre Ubuntu 24.04 y lo que quedó creado fue **1 OCPU, 12 GB y Ubuntu 20.04**. El comando
+`curl` del paso 3 lo destapa en dos segundos. Subir el OCPU después no exige recrear nada:
+Compute → Instances → la instancia → Edit → *Edit shape*. Pide reiniciar, pero el volumen de
+Ollama y el modelo descargado sobreviven.
 
-- Si la AMD **no pasa** la regla de decisión, la ARM gratis tampoco la pasaría: la etapa 0
-  queda resuelta por el camino corto y la misión completa se va a Modal (etapa 5), sin tener que
-  perseguir capacidad de A1 durante días.
-- Si la AMD **sí pasa**, lo que quedó demostrado es que *un servidor de 2 OCPU x86 sostiene al
-  agente*, *no* que «vive gratis en Oracle». Esa frase solo se puede escribir después de repetir
-  la medición en la A1, y mientras tanto la cifra de la AMD es una **cota superior**.
+**Qué puede y qué no puede concluir una medición hecha ahí.** Con 2 OCPU el argumento era
+limpio: la AMD sería la máquina más rápida de las dos y bastaría una corrida para falsar —si la
+rápida no pasa, la gratis tampoco—. Con **1 OCPU ese argumento se cae**: un núcleo Zen 4 con dos
+hilos contra dos núcleos Ampere reales no es claramente mejor ni peor. AVX-512 juega a favor de
+la AMD, que es donde `llama.cpp` tiene sus mejores kernels; el doble de núcleos físicos juega a
+favor de la ARM. Entonces:
 
-Técnicamente no hay que cambiar nada: `ollama/ollama:latest` es multiarquitectura, el tag
-`ibm/granite4:tiny-h` también, y los pasos 3 a 6 de esta guía son idénticos en x86_64. Los 16 GB
-dan más margen para el contexto que los 12 de la ARM.
+- Si **no pasa** por un margen amplio, la conclusión sí se extiende: ninguna máquina de 2 vCPU
+  sin GPU va a sostener la misión, y se va a Modal (etapa 5).
+- Si **pasa**, lo demostrado es que *esta* máquina lo sostiene, y nada más. No autoriza la frase
+  «vive gratis en Oracle», que exige repetir en A1.
+- Si queda **cerca del umbral**, la medición no decide nada y hay que subir a 2 OCPU y repetir
+  antes de escribir un veredicto.
+
+Técnicamente no hay que cambiar nada del compose: `ollama/ollama:latest` y el tag
+`ibm/granite4:tiny-h` son multiarquitectura, y los pasos 3 a 6 son idénticos en x86_64. Lo que sí
+cambia es el paso 3, porque el comando de instalación de Docker depende de la versión de Ubuntu.
+
+**Ojo con la falta de swap.** Con 12 GB y sin swap, un OOM no se siente como lentitud: el
+contenedor muere en seco y `medir_ollama.py` corta con error de conexión. Si pasa, baja
+`OLLAMA_CONTEXT_LENGTH` a 16384 en el compose antes de culpar al modelo.
 
 En red, deja la VCN que te propone con IP pública. **No toques las reglas de entrada: el
 único puerto que necesitas es el 22.**
@@ -115,18 +131,66 @@ Es el tropiezo clásico del tier gratis de Oracle, no un error tuyo. En orden:
 
 ## Paso 3 — Entrar y preparar Docker
 
+La llave privada es el archivo `.key` que descargaste al crear la instancia; en un Mac con
+el sistema en español la carpeta sigue llamándose `Downloads` por dentro aunque el Finder la
+muestre como «Descargas».
+
 ```bash
-chmod 600 ~/Descargas/ssh-key-*.key               # OpenSSH rechaza llaves con permisos abiertos
-ssh -i ~/Descargas/ssh-key-*.key ubuntu@IP_DEL_SERVIDOR
+chmod 600 ~/Downloads/ssh-key-*.key               # OpenSSH rechaza llaves con permisos abiertos
+ssh -i ~/Downloads/ssh-key-*.key ubuntu@IP_DEL_SERVIDOR
 ```
 
-Ya dentro:
+El usuario es `ubuntu` **porque la imagen es Ubuntu**. Con Oracle Linux sería `opc`, y el
+error de usuario equivocado se ve idéntico a una llave mala: `Permission denied (publickey)`.
+
+Antes de instalar nada, confirma qué máquina te dio Oracle de verdad. La consola muestra lo
+que *pediste*; esto muestra lo que *tienes*:
+
+```bash
+curl -s -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/ \
+  | python3 -m json.tool | grep -E 'shape|ocpus|memoryInGBs'
+nproc; free -g | head -2; . /etc/os-release && echo $PRETTY_NAME
+```
+
+El 12 dic 2026 esto destapó que la instancia creada no era la pedida: **1 OCPU y 12 GB sobre
+Ubuntu 20.04**, no 2 OCPU y 16 GB sobre 24.04. El formulario de Oracle vuelve a su valor por
+defecto (1 OCPU) si tocas el shape después de mover el deslizador, y la imagen por defecto no
+siempre es la última LTS.
+
+### Instalar Docker
+
+En **Ubuntu 24.04** basta con los paquetes de la distribución:
 
 ```bash
 sudo apt update && sudo apt install -y docker.io docker-compose-v2
+```
+
+En **Ubuntu 20.04 (focal)** eso falla: `docker-compose-v2` no existe en sus repos, y sin el
+plugin `compose` el paso 5 no corre. Hay que usar el repo oficial de Docker:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg --yes
+sudo chmod a+r /etc/apt/keyrings/docker.gpg
+echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.gpg] \
+https://download.docker.com/linux/ubuntu focal stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io \
+  docker-buildx-plugin docker-compose-plugin
+```
+
+En los dos casos, al final:
+
+```bash
 sudo usermod -aG docker ubuntu
 exit                                              # el grupo nuevo aplica al volver a entrar
 ```
+
+Si no quieres salir y volver a entrar, `sudo docker ...` funciona desde el primer momento.
 
 ## Paso 4 — Subir los dos archivos del repo
 
@@ -134,7 +198,7 @@ Desde el Mac, en la carpeta del proyecto:
 
 ```bash
 cd "/Users/thomasosorio/Documents/Proyecto F1 - Pit Wall de estrategia/F1"
-scp -i ~/Descargas/ssh-key-*.key \
+scp -i ~/Downloads/ssh-key-*.key \
   scripts/docker-compose.granite.yml scripts/medir_ollama.py \
   ubuntu@IP_DEL_SERVIDOR:~/
 ```

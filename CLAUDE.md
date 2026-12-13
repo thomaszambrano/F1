@@ -259,6 +259,35 @@ los CSV; bitácora acumulativa que el agente lea al arrancar y a la que anexe ha
 cada corrida empieza amnésica); hooks `PostToolUse` para registrar costo y latencia; y un set
 de 3 misiones con respuesta conocida para evaluar cada cambio de prompt o de herramienta.
 
+## Dónde corre el modelo: medido, no supuesto (12 dic 2026, etapa 0)
+
+**Un servidor de CPU en Oracle no sostiene al agente. La misión completa va a Modal con GPU.**
+
+Medido sobre la instancia real —`VM.Standard.E5.Flex` de 1 OCPU y 12 GB, Ubuntu 20.04,
+Ollama 0.40.22, `ibm/granite4:tiny-h`— con `scripts/medir_ollama.py`:
+
+| | Medido | Umbral |
+|---|---|---|
+| Generación | 21,0 tok/s | > 10 tok/s ✅ |
+| Prefill | 33,5 tok/s (16.386 tokens en 489 s) | 20k tokens en < 60 s → **dio 597 s** ❌ |
+| Caché de prefijo | **No sobrevive**: 480,6 s contra 489,0 s en frío | — |
+
+Tres lecciones que se aplican a cualquier decisión futura de dónde correr un modelo:
+
+1. **Medir el prefill, no la generación.** El agente lee mucho más de lo que escribe: un
+   `tabla_vueltas` recortado son ~10.000 tokens de entrada contra ~300 de salida. Los tok/s de
+   generación que publica todo el mundo habrían dado un «sí» falso aquí.
+2. **La caché de prefijo pesa más que la velocidad bruta.** Sin ella el costo de una
+   conversación crece al cuadrado: la misión simulada de 10 turnos pasa de 52 a 276 minutos.
+3. **`granite4:tiny-h` es híbrido Mamba-2**, y la hipótesis —no verificada— de por qué no hubo
+   caché es que el estado recurrente no se rebobina a un prefijo como sí se rebobina una caché
+   de KV. Si alguna vez importa elegir modelo local, hay que verificarlo contra uno denso.
+
+El margen (un factor de 10) es lo que permite extender la conclusión: la ARM Always Free tiene
+el doble de núcleos físicos pero no tiene AVX-512, y los 2 OCPU que se habían pedido darían
+~300 s. Ninguno se acerca a 60. **No hay que perseguir capacidad de A1 ni re-medir.** Lo medido
+no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (`micro-h`).
+
 ## Reglas para trabajar en este repo
 
 - **Todo en español de Colombia**, código, comentarios e informes. En la corrida de
@@ -288,3 +317,8 @@ de 3 misiones con respuesta conocida para evaluar cada cambio de prompt o de her
   refutación de la hipótesis de que dos paradas romperían la colinealidad). Se relajó el
   chequeo de credenciales para aceptar la sesión local de Claude Code. Se separó el código de
   F1 del taller original (`comun.py`) y se trajo todo a este repo.
+- **12 dic 2026** — Etapa 0 cerrada con una medición, no con una suposición: Granite sobre la
+  instancia de Oracle hace el prefill 10 veces más lento que el umbral, y la caché de prefijo
+  no sobrevive entre peticiones. La misión completa se va a Modal. De paso se destapó que la
+  instancia creada (1 OCPU, 12 GB, Ubuntu 20.04) no era la pedida (2 OCPU, 16 GB, 24.04): la
+  consola de Oracle muestra lo que pides, no lo que tienes.
