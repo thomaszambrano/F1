@@ -65,6 +65,41 @@ Consola → menú ☰ → **Compute** → **Instances** → **Create instance**.
 | Boot volume | 50 GB (el de por defecto) | El tope gratis son 200 GB en total. |
 | SSH keys | **Genera el par y descarga la llave privada** | Sin esto no entras nunca más. Guárdala antes de salir de la pantalla. |
 
+### Si acabas creando una AMD `E*.Flex` en vez de la ARM (lo que pasó el 12 dic 2026)
+
+Ante «Out of host capacity» repetido en A1, es tentador crear lo que sí hay: una
+`VM.Standard.E5.Flex` con 2 OCPU y 16 GB, Ubuntu x86_64. **Funciona para medir, pero no es
+Always Free**, y conviene tenerlo claro desde el primer día en vez de descubrirlo con un correo
+de facturación:
+
+| | ARM `A1.Flex` | AMD `E5.Flex` 2 OCPU / 16 GB |
+|---|---|---|
+| Always Free | **Sí**, 2 OCPU y 12 GB | **No.** La única x86 Always Free es `E2.1.Micro`: 1 GB de RAM, no corre un 7B |
+| Qué la paga | Nada, no caduca | El crédito de prueba de ~US$300, que **muere con los 30 días** |
+| Después del día 30 | Sigue viva | Se apaga (o factura ~US$0,12/hora ≈ US$88/mes si pasas a Pay As You Go) |
+| CPU real | 2 OCPU = **2 núcleos** Ampere, sin SMT | 2 OCPU = **4 vCPU** Zen 4, con AVX-512 |
+| RAM | 12 GB | 16 GB |
+
+Precios de referencia (`E5.Flex`): US$0,039318 por OCPU-hora y US$0,0026212 por GB-hora, o sea
+2 OCPU + 16 GB ≈ **US$0,12/hora**. Confírmalo en el Cost Estimator de la consola antes de
+confiar en esta cifra, y pon la alarma de presupuesto del final de esta guía: si alguna vez
+llega, es que dejaste de estar en lo gratis.
+
+**Por qué igual vale la pena medir ahí, y qué significa el resultado.** La AMD es la máquina
+*más rápida* de las dos: cuatro hilos contra dos núcleos, y AVX-512, que es justo donde
+`llama.cpp` tiene sus mejores kernels. Entonces:
+
+- Si la AMD **no pasa** la regla de decisión, la ARM gratis tampoco la pasaría: la etapa 0
+  queda resuelta por el camino corto y la misión completa se va a Modal (etapa 5), sin tener que
+  perseguir capacidad de A1 durante días.
+- Si la AMD **sí pasa**, lo que quedó demostrado es que *un servidor de 2 OCPU x86 sostiene al
+  agente*, *no* que «vive gratis en Oracle». Esa frase solo se puede escribir después de repetir
+  la medición en la A1, y mientras tanto la cifra de la AMD es una **cota superior**.
+
+Técnicamente no hay que cambiar nada: `ollama/ollama:latest` es multiarquitectura, el tag
+`ibm/granite4:tiny-h` también, y los pasos 3 a 6 de esta guía son idénticos en x86_64. Los 16 GB
+dan más margen para el contexto que los 12 de la ARM.
+
 En red, deja la VCN que te propone con IP pública. **No toques las reglas de entrada: el
 único puerto que necesitas es el 22.**
 
