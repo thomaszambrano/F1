@@ -159,9 +159,11 @@ async def _pedir(
             ) as cliente:
                 respuesta = await cliente.get(url)
         except httpx.TimeoutException:
-            raise ErrorDatos("OpenF1 tardó demasiado. Filtra por session_key y, si hace falta, por driver_number.")
+            raise ErrorDatos(
+                "OpenF1 tardó demasiado. Filtra por session_key y, si hace falta, por driver_number."
+            ) from None
         except httpx.HTTPError as e:
-            raise ErrorDatos(f"No se pudo conectar a OpenF1 ({type(e).__name__}).")
+            raise ErrorDatos(f"No se pudo conectar a OpenF1 ({type(e).__name__}).") from e
         # Un 429 no es un error del agente: es cuota. Se espera y se reintenta, porque perder
         # una carrera a mitad de una temporada obliga a repetir el peaje entero.
         if respuesta.status_code != 429 or intento == REINTENTOS_429:
@@ -187,7 +189,7 @@ async def _pedir(
     try:
         filas = respuesta.json()
     except ValueError:
-        raise ErrorDatos("OpenF1 no devolvió JSON válido.")
+        raise ErrorDatos("OpenF1 no devolvió JSON válido.") from None
     if not isinstance(filas, list):
         raise ErrorDatos(f"Respuesta inesperada de OpenF1: {str(filas)[:200]}")
     await CACHE.guardar(clave, filas, endpoint, fin_sesion)
@@ -665,7 +667,7 @@ async def exportar_openf1_csv(args: dict[str, Any]) -> dict[str, Any]:
         texto = await _pedir(endpoint, filtros, csv_plano=True, timeout=120)
     except ErrorDatos as e:
         return error(str(e))
-    lineas = [l for l in str(texto).splitlines() if l.strip()]
+    lineas = [linea for linea in str(texto).splitlines() if linea.strip()]
     if len(lineas) <= 1:
         return ok("La consulta no devolvió filas; no se creó ningún archivo.")
     CARPETA_SALIDAS.mkdir(exist_ok=True)
@@ -1416,8 +1418,8 @@ async def degradacion_multicarrera(args: dict[str, Any]) -> dict[str, Any]:
             pesos = [1 / d["error_pura_impuesta"] ** 2 for d in utiles]
             valores = [d["degradacion_pura_impuesta"] for d in utiles]
             suma_p = sum(pesos)
-            media_p = sum(w * v for w, v in zip(pesos, valores)) / suma_p
-            q = sum(w * (v - media_p) ** 2 for w, v in zip(pesos, valores))
+            media_p = sum(w * v for w, v in zip(pesos, valores, strict=True)) / suma_p
+            q = sum(w * (v - media_p) ** 2 for w, v in zip(pesos, valores, strict=True))
             gl = len(utiles) - 1
             tau2 = max(0.0, (q - gl) / (suma_p - sum(w * w for w in pesos) / suma_p))
             heterogeneidad |= {
@@ -1993,14 +1995,16 @@ async def costo_neto_de_parada(args: dict[str, Any]) -> dict[str, Any]:
         stint_viejo = (previa or entrada or {}).get("stint_number")
         stint_nuevo = (salida or {}).get("stint_number")
 
-        def referencia_de_vuelta(numero_vuelta: int, stint: Any, hacia_atras: bool) -> tuple[float | None, str]:
+        def referencia_de_vuelta(
+            numero_vuelta: int, stint: Any, hacia_atras: bool, piloto: Any = numero
+        ) -> tuple[float | None, str]:
             if sin_ritmo_de_campo(numero_vuelta):
                 return None, "sin_ritmo_de_campo"
             if campo_frenado(numero_vuelta):
                 return campo[numero_vuelta], "campo_en_neutralizacion"
             if hacia_atras:
-                return referencia(numero, stint, None, numero_vuelta - 1), "propia_en_stint"
-            return referencia(numero, stint, numero_vuelta + 2, None), "propia_en_stint"
+                return referencia(piloto, stint, None, numero_vuelta - 1), "propia_en_stint"
+            return referencia(piloto, stint, numero_vuelta + 2, None), "propia_en_stint"
 
         ref_antes, cual_antes = referencia_de_vuelta(vuelta, stint_viejo, True)
         ref_despues, cual_despues = referencia_de_vuelta(vuelta + 1, stint_nuevo, False)
@@ -2065,6 +2069,11 @@ async def costo_neto_de_parada(args: dict[str, Any]) -> dict[str, Any]:
             # ruido de medición. Solo cuenta si cabe en las vueltas que quedaban de carrera.
             restantes = (entrada or {}).get("vueltas_restantes")
             amortiza = neto / ganancia if ganancia > 0.05 else None
+            # Un costo neto negativo (parar salió gratis, casi siempre bajo neutralización) no se
+            # amortiza en "-67,1 vueltas": se amortizó de entrada. Dividir un neto negativo por una
+            # ganancia positiva devolvía un número sin sentido que igual se marcaba como amortizado.
+            if amortiza is not None and amortiza < 0:
+                amortiza = 0.0
             if amortiza is not None and isinstance(restantes, int) and amortiza > restantes:
                 amortiza = None
             fila |= {

@@ -1,0 +1,209 @@
+"""Cada cifra que afirman CLAUDE.md, el README y el plan, recalculada desde los CSV.
+
+Esta es la prueba que más falta hacía. Revisando la PR de la etapa 7 aparecieron tres números
+mal en los documentos —la amortización mediana era del subgrupo y no del total, la diferencia
+con `lane_duration` decía −0,12 cuando es −0,13, y el CSV tenía 33 columnas y no 32— y los tres
+habían pasado por una lectura mía sin que nada los atajara. Un documento que cita un número que
+los datos no respaldan es peor que no citarlo.
+
+Cada prueba recalcula la cifra y además exige que el texto exacto aparezca en el documento. Así
+se cae de los dos lados: si cambian los datos sin actualizar el texto, y si alguien edita el
+texto sin mirar los datos.
+"""
+
+from __future__ import annotations
+
+import statistics as est
+
+import pytest
+from conftest import RAIZ, leer_csv, numero
+
+PARADAS = "f1_paradas_2024_2026.csv"
+CLAUDE = (RAIZ / "CLAUDE.md").read_text(encoding="utf-8")
+LEEME = (RAIZ / "README.md").read_text(encoding="utf-8")
+PLAN = (RAIZ / "docs" / "plan-de-ejecucion.md").read_text(encoding="utf-8")
+DOCUMENTOS = {"CLAUDE.md": CLAUDE, "README.md": LEEME, "plan-de-ejecucion.md": PLAN}
+
+
+def _paradas_normales() -> list[dict[str, str]]:
+    _, filas = leer_csv(PARADAS)
+    return [f for f in filas
+            if numero(f, "costo_neto_seg") is not None and f["bajo_neutralizacion"].strip().lower() != "true"]
+
+
+def _mediana(filas: list[dict[str, str]], columna: str) -> float:
+    valores = [v for v in (numero(f, columna) for f in filas) if v is not None]
+    return est.median(valores)
+
+
+def _citado(texto: str, *documentos: str) -> None:
+    """El texto tiene que estar tal cual en al menos uno de los documentos indicados."""
+    assert any(texto in DOCUMENTOS[d] for d in documentos), (
+        f"ningún documento de {list(documentos)} cita «{texto}». Si la cifra cambió, actualiza "
+        "el documento; si el documento cambió, revisa el dato."
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Cobertura
+# --------------------------------------------------------------------------- #
+
+def test_el_total_de_paradas_y_carreras_es_el_declarado() -> None:
+    _, filas = leer_csv(PARADAS)
+    assert len(filas) == 2586
+    assert len({f["session_key"] for f in filas}) == 71
+    _citado("2.586 paradas", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("71 carreras", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+
+
+def test_la_cobertura_declarada_es_la_real() -> None:
+    _, filas = leer_csv(PARADAS)
+    medibles = [f for f in filas if numero(f, "costo_neto_seg") is not None]
+    assert len(medibles) == 1828
+    assert round(len(medibles) / len(filas) * 100, 1) == 70.7
+    _citado("1.828 medibles (70,7 %)", "CLAUDE.md", "plan-de-ejecucion.md")
+
+
+def test_el_reparto_entre_carrera_normal_y_neutralizacion_es_el_declarado() -> None:
+    _, filas = leer_csv(PARADAS)
+    normales = _paradas_normales()
+    neutras = [f for f in filas
+               if numero(f, "costo_neto_seg") is not None and f["bajo_neutralizacion"].strip().lower() == "true"]
+    assert (len(normales), len(neutras)) == (1497, 331)
+    _citado("1.497", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("331", "CLAUDE.md", "plan-de-ejecucion.md")
+
+
+# --------------------------------------------------------------------------- #
+# Las cifras de titular
+# --------------------------------------------------------------------------- #
+
+def test_el_costo_neto_mediano_es_2285() -> None:
+    assert round(_mediana(_paradas_normales(), "costo_neto_seg"), 2) == 22.85
+    for documento in ("CLAUDE.md", "README.md", "plan-de-ejecucion.md"):
+        assert "22,85" in DOCUMENTOS[documento], f"{documento} dejó de citar el costo neto mediano"
+
+
+def test_el_perfil_de_vueltas_es_el_declarado() -> None:
+    """+3,98 entrada, +19,14 salida, −0,11 calentamiento. El tercero es el hallazgo: la vuelta
+    de calentamiento no cuesta nada medible."""
+    normales = _paradas_normales()
+    assert round(_mediana(normales, "perdida_entrada"), 2) == 3.98
+    assert round(_mediana(normales, "perdida_salida"), 2) == 19.14
+    assert round(_mediana(normales, "perdida_calentamiento"), 2) == -0.11
+    for texto in ("3,98", "19,14", "−0,11"):
+        _citado(texto, "CLAUDE.md", "plan-de-ejecucion.md")
+
+
+def test_la_parada_bajo_neutralizacion_cuesta_2196() -> None:
+    _, filas = leer_csv(PARADAS)
+    neutras = [f for f in filas
+               if numero(f, "costo_neto_seg") is not None and f["bajo_neutralizacion"].strip().lower() == "true"]
+    assert round(est.median([numero(f, "costo_neto_seg") for f in neutras]), 2) == 21.96
+    _citado("21,96", "CLAUDE.md", "plan-de-ejecucion.md")
+
+
+def test_la_diferencia_con_lane_duration_es_013() -> None:
+    """La cifra que estaba mal en la PR de la etapa 7. Ahora no puede volver a estarlo."""
+    assert round(_mediana(_paradas_normales(), "diferencia_con_lane_duration"), 2) == -0.13
+    _citado("−0,13", "CLAUDE.md", "plan-de-ejecucion.md")
+
+
+def test_el_rango_por_circuito_va_de_spa_a_imola() -> None:
+    normales = _paradas_normales()
+    por_circuito: dict[str, list[float]] = {}
+    for fila in normales:
+        por_circuito.setdefault(fila["circuito"], []).append(numero(fila, "costo_neto_seg"))
+    grandes = {c: est.median(v) for c, v in por_circuito.items() if len(v) >= 15}
+    assert len(grandes) == 25, "cambió cuántos circuitos tienen 15 paradas o más"
+    barato = min(grandes, key=lambda c: grandes[c])
+    caro = max(grandes, key=lambda c: grandes[c])
+    assert barato.startswith("Spa") and round(grandes[barato], 2) == 19.14
+    assert caro == "Imola" and round(grandes[caro], 2) == 28.22
+    _citado("19,1", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+    _citado("28,2", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+
+
+# --------------------------------------------------------------------------- #
+# El resultado negativo del tráfico: lo más fácil de citar mal
+# --------------------------------------------------------------------------- #
+
+def test_apretar_el_umbral_de_trafico_no_agranda_el_efecto() -> None:
+    """El resultado que desmiente la explicación aerodinámica.
+
+    Si una edición futura del código o de los datos hiciera que a 0,5 s el efecto SÍ fuera mayor,
+    la conclusión publicada ('no es aerodinámica, es composición') dejaría de ser cierta y esta
+    prueba tiene que avisar.
+    """
+    normales = [f for f in _paradas_normales()
+                if numero(f, "gap_en_la_salida") is not None
+                and numero(f, "ganancia_por_vuelta_tras_parar") is not None]
+    assert len(normales) == 1493
+
+    def ganancias(umbral: float) -> tuple[float, float, int]:
+        cerca = [numero(f, "ganancia_por_vuelta_tras_parar") for f in normales if numero(f, "gap_en_la_salida") < umbral]
+        lejos = [numero(f, "ganancia_por_vuelta_tras_parar") for f in normales if numero(f, "gap_en_la_salida") >= umbral]
+        return round(est.median(cerca), 2), round(est.median(lejos), 2), len(cerca)
+
+    cerca_05, lejos_05, n_05 = ganancias(0.5)
+    cerca_15, lejos_15, n_15 = ganancias(1.5)
+    assert (n_05, n_15) == (61, 285)
+    assert cerca_05 == lejos_05 == 1.27, "a 0,5 s no hay diferencia: ese es el resultado"
+    assert (cerca_15, lejos_15) == (1.20, 1.29)
+    assert lejos_15 - cerca_15 > lejos_05 - cerca_05, (
+        "el efecto crece al AFLOJAR el umbral, no al apretarlo: por eso no es aerodinámica"
+    )
+    _citado("1,27 contra 1,27", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+
+
+def test_el_reparto_de_trafico_es_el_declarado() -> None:
+    normales = [f for f in _paradas_normales() if numero(f, "gap_en_la_salida") is not None]
+    en_trafico = [f for f in normales if f["salio_en_trafico"].strip().lower() == "true"]
+    assert (len(normales), len(en_trafico)) == (1493, 285)
+    _citado("285", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+
+
+def test_la_amortizacion_mediana_es_del_total_y_no_de_un_subgrupo() -> None:
+    """El error exacto que se coló en la etapa 7: la fila del total traía la cifra del grupo que
+    salió a pista libre."""
+    normales = _paradas_normales()
+    total = round(_mediana(normales, "vueltas_para_amortizar"), 1)
+    libre = round(est.median([numero(f, "vueltas_para_amortizar") for f in normales
+                              if f["salio_en_trafico"].strip().lower() == "false"
+                              and numero(f, "vueltas_para_amortizar") is not None]), 1)
+    trafico = round(est.median([numero(f, "vueltas_para_amortizar") for f in normales
+                                if f["salio_en_trafico"].strip().lower() == "true"
+                                and numero(f, "vueltas_para_amortizar") is not None]), 1)
+    assert total == 16.0 and libre == 15.6 and trafico == 17.4, (total, libre, trafico)
+    _citado("16,0 vueltas (15,6 a pista libre · 17,4 en tráfico)", "CLAUDE.md", "plan-de-ejecucion.md")
+
+
+# --------------------------------------------------------------------------- #
+# Temporadas
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize(
+    ("ano", "vueltas", "limpias", "porcentaje", "carreras"),
+    [(2024, 26629, 19438, "73,0 %", 24), (2025, 26265, 19592, "74,6 %", 24), (2026, 26907, 18864, "70,1 %", 23)],
+)
+def test_las_vueltas_de_cada_temporada_son_las_declaradas(
+    ano: int, vueltas: int, limpias: int, porcentaje: str, carreras: int
+) -> None:
+    _, filas = leer_csv(f"f1_temporada_{ano}_Race_vueltas.csv")
+    _, indice = leer_csv(f"f1_temporada_{ano}_Race_carreras.csv")
+    assert len(filas) == vueltas
+    assert sum(1 for f in filas if f["limpia"].strip().lower() == "true") == limpias
+    assert len(indice) == carreras
+    _citado(f"{vueltas:,}".replace(",", "."), "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado(porcentaje, "CLAUDE.md", "plan-de-ejecucion.md")
+
+
+def test_el_readme_declara_bien_el_total_de_las_tres_temporadas() -> None:
+    total = limpias = 0
+    for ano in (2024, 2025, 2026):
+        _, filas = leer_csv(f"f1_temporada_{ano}_Race_vueltas.csv")
+        total += len(filas)
+        limpias += sum(1 for f in filas if f["limpia"].strip().lower() == "true")
+    assert (total, limpias) == (79801, 57894)
+    _citado("79.801", "README.md")
+    _citado("57.894", "README.md")
