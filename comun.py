@@ -44,13 +44,25 @@ def nombre_archivo_seguro(nombre: Any) -> str:
 
 
 def leer_argumentos(pares: list[str]) -> dict[str, Any]:
-    """['session_key=9515', 'limit=5']  ->  {'session_key': 9515, 'limit': 5}"""
+    """['session_key=9515', 'limit=5']  ->  {'session_key': 9515, 'limit': 5}
+
+    También entiende listas y objetos en JSON ('session_keys=[9515,9566]') y booleanos, que es
+    lo que hace falta para probar desde la terminal una herramienta cuyo esquema pide un array:
+    sin esto, el servidor la rechaza por tipo y la herramienta solo se puede ejercitar a través
+    del agente, que es caro y lento para verificar.
+    """
     argumentos: dict[str, Any] = {}
     for par in pares:
         if "=" not in par:
             raise ValueError(f"'{par}' no tiene la forma clave=valor")
         clave, valor = par.split("=", 1)
         limpio = valor.strip()
+        if limpio[:1] in "[{" or limpio in ("true", "false", "null"):
+            try:
+                argumentos[clave.strip()] = json.loads(limpio)
+                continue
+            except json.JSONDecodeError as e:
+                raise ValueError(f"'{clave.strip()}' parece JSON pero no se puede leer: {e}") from e
         if limpio.lstrip("-").isdigit():
             argumentos[clave.strip()] = int(limpio)
         else:
