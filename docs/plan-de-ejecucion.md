@@ -28,14 +28,15 @@ Este plan ordena las dos cosas en un solo camino y dice qué bloquea a qué.
 | Agente con Claude Agent SDK | Funciona, 2 corridas completas |
 | Imola 2024 y Hungaroring 2024 | Auditadas; informes en `salidas/` con las cifras viejas, a regenerar |
 | Tabla de vueltas limpias | **Tres temporadas (etapa 6c): 2024, 2025 y 2026 completas en `salidas/`** |
+| Filtro de vueltas lentas | **Cambiado con evidencia (etapa 8b): mediana del propio stint + 1 %, en vez del 107 % del mejor propio** |
 | Caché | **Redis en RAM (etapa 6): sobrevive entre corridas, no toca disco** |
 | Estimador de degradación | **Arreglado (etapa 1): efectos fijos por piloto, error estándar, control por stint** |
 | Degradación con varias carreras | **Existe (etapa 6b): efecto fijo por carrera y piloto, error agrupado por stint, veredicto de validación propio** |
 | Costo neto de parada | **Existe (etapa 7): 1.497 paradas medidas en 71 carreras; 22,85 s de mediana, por circuito de 19,1 a 28,2 s** |
 | Contexto de tráfico | **Existe (etapa 7): gap al carro de adelante en la vuelta previa, la de salida y la de calentamiento, opcional porque cuesta 25.000 filas por carrera** |
-| Validación entre carreras | **Existe (14 dic 2026): 66 carreras dejadas afuera una por una en `validar_por_carreras`** |
+| Validación entre carreras | **Existe (14 dic 2026): 68 carreras dejadas afuera una por una en `validar_por_carreras`** |
 | Set de evaluación del agente | No existe |
-| Integración continua | **Existe (14 dic 2026): 147 pruebas, `ruff` y vigilancia de secretos en `.github/workflows/ci.yml`** |
+| Integración continua | **Existe (14 dic 2026): 161 pruebas, `ruff` y vigilancia de secretos en `.github/workflows/ci.yml`** |
 | Servidor propio para el agente (etapa 0) | **Medido el 12 dic 2026: no alcanza.** Prefill a 34 tok/s en `E5.Flex` de 1 OCPU; el umbral pedía 20k tokens en 60 s y dio 597 s. La misión completa se va a Modal |
 | Fases 2 a 5 | Nada escrito |
 
@@ -207,12 +208,16 @@ Los tres defectos de `degradacion_por_compuesto`, y en qué quedó cada uno:
       *Dato que este plan subestimaba:* el defecto pesaba 7 % de las vueltas limpias en Imola
       pero **63 % en Hungaroring** (16 de 43 pares piloto-compuesto con 2+ stints), concentrado
       en el duro, que es el compuesto de la cifra titular.
-- [x] **1.3 Sesgo de `ritmo_atipico`.** Medido, y la sospecha **queda refutada** en estas dos
-      carreras: el filtro bota 3 vueltas en Imola (0,3 %) y 16 en Hungaroring (1,3 %), y en
-      Hungaroring las botadas tienen edad mediana 4,5 contra 12 de las limpias, o sea son **más
+- [x] **1.3 Sesgo del filtro de vueltas lentas.** Medido, y la sospecha **queda refutada** en
+      estas dos carreras: el filtro bota 3 vueltas en Imola (0,3 %) y 16 en Hungaroring (1,3 %), y
+      en Hungaroring las botadas tienen edad mediana 4,5 contra 12 de las limpias, o sea son **más
       jóvenes** que las limpias, no neumáticos acabados. El filtro se queda igual. Cada corrida
-      ahora reporta `sesgo_ritmo_atipico` de modo que la preocupación se vuelva a chequear sola
+      pasó a reportar `sesgo_ritmo_atipico` de modo que la preocupación se vuelva a chequear sola
       en cada circuito nuevo.
+      *Esto se volvió a abrir en la etapa 8b*, porque el filtro nuevo bota diez veces más vueltas
+      (114 en Imola, 146 en Hungaroring) y la cifra de arriba ya no aplica. La nueva medición está
+      en la etapa 8b: lo que importa no es la edad cruda de las botadas sino dónde caen dentro de
+      su propio stint, y caen parejo. El campo pasó a llamarse `sesgo_lentas_para_su_stint`.
 - [x] **Extra: error estándar y R².** `SE(b1) = √(σ²·(X'X)⁻¹₁₁)` con `σ² = SSR/(n−k−efectos
       fijos)`, aritmética pura, sin dependencias nuevas. Cada cifra sale con su intervalo del
       95 %, y `concluyente` ahora exige que la cifra se distinga del cero. **Limitación
@@ -371,7 +376,7 @@ finales que van al artículo, no para desarrollar.
 **Pista A. Era el entregable literal de la fase 1**, que pide una temporada, no una carrera.
 **Habilita** la etapa 8 y la degradación multicarrera.
 
-- [x] `construir_temporada(year, tipo?, umbral_ritmo?, max_carreras?, desde?, csv_por_carrera?)`.
+- [x] `construir_temporada(year, tipo?, exceso_de_ritmo?, max_carreras?, desde?, csv_por_carrera?)`.
       Le aplica a cada carrera el mismo cruce y las mismas 7 exclusiones de `tabla_vueltas`, y
       escribe **un CSV con la temporada entera** —con `year`, `circuito` y `fecha` en cada fila,
       que es lo que habilita el efecto fijo por carrera— más un CSV índice de una fila por
@@ -394,7 +399,7 @@ finales que van al artículo, no para desarrollar.
 | | |
 |---|---|
 | Carreras | 24 de 24, ninguna saltada |
-| Vueltas | 26.629 totales · **19.438 limpias (73,0 %)** |
+| Vueltas | 26.629 totales · **18.293 limpias (68,7 %)** tras el refiltrado de la etapa 8b (eran 19.438 con el 107 %) |
 | CSV | 3,1 MB (`f1_temporada_2024_Race_vueltas.csv`) + índice de 3,2 KB |
 | Primera corrida | ~7 min (169 peticiones) · **Segunda: 0,8 s y 0 peticiones** |
 
@@ -438,7 +443,7 @@ de verdad de `construir_temporada` y de la caché, no por conveniencia.
 **Habilita** la etapa 8. **Costo de API: cero** —las 22 carreras salieron de Redis, 0 peticiones
 a la red, 144 servidas por caché.
 
-- [x] `degradacion_multicarrera(session_keys[] | year, tipo?, umbral_ritmo?, min_vueltas_carrera?,
+- [x] `degradacion_multicarrera(session_keys[] | year, tipo?, exceso_de_ritmo?, min_vueltas_carrera?,
       max_carreras?, detalle_por_carrera?, nombre_archivo?)`, séptima herramienta del servidor.
 - [x] **Efecto fijo por (carrera, piloto) a la vez**: un intercepto para cada combinación, 352
       grupos en el HARD. Absorbe de un golpe el circuito, el carro y el clima del día.
@@ -519,9 +524,14 @@ de atraso: cualquier estrategia que saliera de ahí describía un reglamento que
 
 | Temporada | Carreras en calendario | Procesadas | Vueltas | Limpias | Peticiones a la red |
 |---|---|---|---|---|---|
-| 2024 | 24 | 24 | 26.629 | 19.438 (73,0 %) | 0 (ya estaba en caché) |
-| 2025 | 24 | 24 | 26.265 | 19.592 (74,6 %) | 170 |
-| 2026 | 25 | 23 | 26.907 | 18.864 (70,1 %) | 161 |
+| 2024 | 24 | 24 | 26.629 | 18.293 (68,7 %) | 0 (ya estaba en caché) |
+| 2025 | 24 | 24 | 26.265 | 18.520 (70,5 %) | 170 |
+| 2026 | 25 | 23 | 26.907 | 17.309 (64,3 %) | 161 |
+
+Las limpias son las de hoy, después de que la etapa 8b cambiara el filtro de ritmo y volviera a
+filtrar los CSV sin tocar la red. Cuando se bajaron eran 19.438 (73,0 %), 19.592 (74,6 %) y 18.864
+(70,1 %): el filtro nuevo es **más estricto en neto**. Las vueltas totales no se movieron, que es
+lo que prueba que el refiltrado no perdió ni inventó datos.
 
 De 2026 quedan 23 y no 25 porque Sakhir y Yeda vienen con `is_cancelled: true` en OpenF1, y las
 dos herramientas de temporada ya las filtraban. Pedirles vueltas devuelve 404.
@@ -666,7 +676,7 @@ del subgrupo que salió a pista libre y no la del total, la diferencia con `lane
 lectura atenta sin que nada las atajara. Un repo que publica números necesita que algo los
 recalcule solo.
 
-Tres trabajos en `.github/workflows/ci.yml` y 147 pruebas que corren en 1 s (eran 114 al montarla,
+Tres trabajos en `.github/workflows/ci.yml` y 161 pruebas que corren en 2 s (eran 114 al montarla,
 la etapa 8 agregó 33):
 
 | Trabajo | Qué revisa |
@@ -709,8 +719,12 @@ metodología detrás sea la adecuada.
 
 `validar_por_carreras(years[])` deja cada carrera afuera, estima la pendiente con las **otras**
 y mide el error contra lo que esa carrera hizo de verdad. Corre sobre los tres CSV de temporada
-ya versionados y **no le pide nada a OpenF1**: 66 carreras, 26 circuitos, 56.551 vueltas limpias
-en 2.961 stints, menos de un segundo.
+ya versionados y **no le pide nada a OpenF1**: **68 carreras, 26 circuitos, 53.473 vueltas**
+limpias en **3.130 stints**, menos de un segundo.
+
+> **Las cifras de esta etapa son las de después de la etapa 8b.** Se publicó primero con el filtro
+> del 107 % y cambiar el filtro le cambió el resultado, incluido el único hallazgo significativo
+> que tenía. Lo que decía con el filtro viejo está citado abajo, al lado de lo que dice hoy.
 
 Las cuatro reglas del plan se cumplen y una se volvió imposible de romper: como la partición es
 por `session_key`, ninguna vuelta de una carrera puede estar a la vez en el entrenamiento y en
@@ -749,36 +763,50 @@ pendiente de cada stint (0,033 a 0,082 s/vuelta) están dominados por ruido: la 
 solo stint tiene un error estándar mediano de 0,0125 a 0,0250 s/vuelta, del mismo tamaño que la
 señal que se busca.
 
-### El resultado: el promedio del calendario no predice nada
+### El resultado: a nivel de carrera, ningún modelo le gana a no modelar
 
 Error mediano de la pendiente predicha, en segundos por vuelta (menos es mejor):
 
 | Compuesto | Carreras | `sin_degradacion` | `calendario` | `circuito` | `circuito_encogido` | Piso de ruido |
 |---|---|---|---|---|---|---|
-| SOFT | 39 | 0,0334 | 0,0358 | **0,0151** | 0,0193 | 0,0077 |
-| MEDIUM | 64 | 0,0246 | 0,0249 | **0,0238** | 0,0242 | 0,0044 |
-| HARD | 58 | 0,0239 | 0,0245 | **0,0207** | 0,0208 | 0,0033 |
+| SOFT | 37 | 0,0186 | 0,0173 | **0,0124** | 0,0128 | 0,0059 |
+| MEDIUM | 64 | **0,0180** | 0,0194 | 0,0193 | 0,0193 | 0,0032 |
+| HARD | 58 | 0,0183 | 0,0186 | 0,0191 | **0,0171** | 0,0022 |
+| INTERMEDIATE | 6 | 0,1096 | **0,0859** | 0,0894 | 0,0859 | 0,0107 |
 
-Tres lecturas, en orden de incomodidad:
+Cuatro lecturas, en orden de incomodidad:
 
 1. **El promedio del calendario no le gana a suponer que el neumático no se degrada.** Prueba
-   de signo pareada, carrera por carrera: gana 30 de 58 en HARD (p = 0,896), **8 de 64 en
-   MEDIUM** (p = 1,0) y 15 de 39 en SOFT (p = 1,0). En MEDIUM la pendiente agrupada es 0,0000
-   s/vuelta, así que predecir con ella es predecir con cero haciendo más ruido. De las 161
-   filas carrera-compuesto, `sin_degradacion` gana 51.
-2. **El circuito sí aporta, y en HARD de manera significativa.** `circuito` gana 36 de 55
-   contra el calendario (p = 0,030) y `circuito_encogido` 37 de 58 (p = 0,048). En SOFT el
-   error mediano cae a menos de la mitad (0,0358 → 0,0151), aunque la prueba de signo no la
-   respalda (17 de 32, p = 0,860): gana poco muchas veces y gana mucho pocas.
-3. **Encoger hacia el calendario hace daño.** La dispersión entre circuitos es τ = 0,027 a
-   0,038 s/vuelta contra pendientes de calendario de −0,011 a 0,000: el peso que le toca al
-   circuito propio es 0,94 a 0,99. Forzar el resto del camino hacia un promedio que no describe
-   ninguna carrera empeoró SOFT de 0,0151 a 0,0193.
+   de signo pareada, carrera por carrera: gana **30 de 64** en MEDIUM (p = 0,708), **31 de 58**
+   en HARD (p = 0,694) y **14 de 37** en SOFT (p = 0,188, o sea que pierde). De las **165 filas**
+   carrera-compuesto, `sin_degradacion` gana 44, `calendario` 45, `circuito` 52 y
+   `circuito_encogido` 24. Cuatro modelos repartiéndose casi por igual 165 carreras es el retrato
+   de cuatro modelos que no se distinguen a este nivel.
+2. **El circuito ya no le gana al calendario, y esto lo cambió la etapa 8b.** Con el filtro del
+   107 % ganaba 36 de 55 en HARD con p = 0,030, y era el único hallazgo significativo de esta
+   etapa. Con las vueltas mejor medidas quedó en **32 de 55 (p = 0,281)**, 34 de 60 en MEDIUM
+   (p = 0,366) y 16 de 30 en SOFT (p = 0,856). **La explicación cómoda sería que el filtro nuevo
+   tapa la señal, y no es.** El piso de ruido —el error estándar de la pendiente que la carrera
+   realmente hizo— bajó de 0,0033 a 0,0022 s/vuelta en HARD y de 0,0044 a 0,0032 en MEDIUM: cada
+   carrera quedó **mejor** medida. Con mejor medición, la ventaja no estaba. El error de los
+   cuatro modelos se aprieta ahora en 0,017-0,019 s/vuelta, a ocho veces el piso de ruido.
+3. **Encoger hacia el calendario casi no mueve nada.** La dispersión entre circuitos es
+   τ = 0,0215 a 0,0318 s/vuelta (0,0841 en INTERMEDIATE) contra pendientes de calendario de
+   −0,0099 a −0,0011: el peso que le toca al circuito propio es **0,90 a 0,99**, así que el
+   encogido es casi el mismo modelo que `circuito`. En HARD resulta el mejor de los cuatro por
+   un pelo (0,0171 contra 0,0183), diferencia que no sobrevive la prueba de signo (32 de 58,
+   p = 0,512).
+4. **INTERMEDIATE aparece por primera vez**, y existe gracias a la etapa 8b: el filtro del 107 %
+   comparaba vueltas mojadas contra el mejor tiempo en seco de la misma carrera y aniquilaba las
+   carreras de lluvia. Son 6 carreras y 135 stints con pendiente, con un error un orden de
+   magnitud mayor (0,086 a 0,110 s/vuelta) y pendientes de calendario de −0,0814 s/vuelta. Es el
+   único compuesto donde modelar la degradación le gana a no modelarla (4 de 6), y con 6 carreras
+   **eso no es un hallazgo, es una pista de dónde buscar**.
 
-Esto **confirma la etapa 6b por otra vía**. Allá el I² de 97,7 % decía que casi toda la
-dispersión entre circuitos es real y no muestreo; acá, fuera de muestra, el promedio del
-calendario resulta inútil para predecir y la historia del circuito resulta útil. Son el mismo
-hecho medido dos veces con métodos distintos.
+Lo que sí **confirma la etapa 6c por otra vía** es la lectura 3: allá el I² por encima de 94 %
+decía que casi toda la dispersión entre circuitos es real y no muestreo; acá, fuera de muestra, el
+promedio del calendario resulta inútil para predecir una carrera. Lo que no se sostuvo es el otro
+lado de esa moneda: que la historia del propio circuito sirviera para predecirla.
 
 ### Lo que queda abierto
 
@@ -786,14 +814,136 @@ hecho medido dos veces con métodos distintos.
   referencia de una carrera de 2026 puede venir de 2024. La columna `years_de_referencia` deja
   ver de dónde salió cada predicción; medir cuánto se degrada la transferencia al cruzar el
   cambio de reglamento no se hizo.
-- **14 de 161 filas no tienen otra edición del circuito** (Madring y Kuala Lumpur son nuevos, y
+- **16 de 165 filas no tienen otra edición del circuito** (Madring y Kuala Lumpur son nuevos, y
   algunos compuestos no se repiten). Ahí `circuito_encogido` cae al calendario, que es lo único
   que queda.
 - **Nada de esto valida la degradación pura**, que es la cifra que la etapa 6b publica. Queda
   validada la neta, que es la que se observa en pista.
 
-Salida: `salidas/f1_validacion_2024_2025_2026.csv`, 161 filas y 27 columnas, una por carrera y
+Salida: `salidas/f1_validacion_2024_2025_2026.csv`, **165 filas** y 27 columnas, una por carrera y
 compuesto.
+
+---
+
+## Etapa 8b — El filtro de vueltas lentas ✅ TERMINADA (14 dic 2026)
+
+**Pista A. Dependía de:** las etapas 1, 6c y 8. **Era el punto 4 de «qué sigue».**
+
+### Por qué había que cambiarlo
+
+La regla vieja descartaba toda vuelta más lenta que el **107 % del mejor tiempo del propio piloto
+en toda la carrera**. El defecto no es el número, es la referencia: **comparar contra el mejor de
+la carrera es comparar contra otra carrera**. Si la pista estaba mojada al principio y seca
+después, o si hubo un safety car temprano, el mejor propio se fija en condiciones que no son las de
+la vuelta que se está juzgando. En una carrera de lluvia el filtro no dejaba nada en pie.
+
+La regla nueva descarta la vuelta que pasa de la **mediana de su propio stint** por más de
+`exceso_de_ritmo` (1 % por defecto), solo en stints de 5 vueltas o más, y solo mirando vueltas que
+ya pasaron los otros seis filtros —una vuelta de entrada a boxes no tiene por qué corromper la
+mediana con la que se juzga a sus vecinas—.
+
+### Cómo se juzga un filtro sin hacer trampa
+
+Esta fue la parte difícil, y tres maneras obvias de medirlo están mal:
+
+- **Con el residuo de la regresión: circular.** Botar las vueltas que peor ajustan siempre baja el
+  residuo. Cualquier filtro «gana», incluso uno que bote vueltas al azar.
+- **Con el error fuera de muestra de la etapa 8: ciego.** Ahí manda la variación real entre
+  carreras (~0,02 s/vuelta) y el filtro toca el ruido (~0,003). El efecto se pierde en el piso.
+- **Comparando medianas de error sin prueba pareada: engañoso.** En los prototipos 1 y 2 las
+  medianas se movían ±40 % mientras las victorias pareadas eran la mitad de las carreras.
+
+El juez que no es circular es la **concordancia entre mitades**: se parten los pilotos de cada
+carrera en dos mitades al azar, se estima la pendiente del mismo compuesto en cada mitad y se mide
+`|b_A − b_B|`. Recortar vueltas stint por stint **no puede fabricar acuerdo entre carros
+distintos**: si las dos mitades concuerdan más, es porque la pendiente está mejor medida. Veinte
+particiones al azar por carrera, y prueba de signo pareada sobre las medianas.
+
+### Cómo se eligió el umbral, y por qué así
+
+Se probaron **diez variantes por tres compuestos**. Con treinta comparaciones, el mejor p-valor no
+sobrevive una corrección por comparaciones múltiples, así que el umbral se eligió mirando **solo
+2024 y 2025** y se confirmó **una sola vez** contra 2026, que no se usó para elegir.
+
+| Conjunto y compuesto | 107 % | mediana + 1 % | Gana | p |
+|---|---|---|---|---|
+| Elección (2024-2025) SOFT | 0,0458 | 0,0314 | 15 de 21 | 0,0784 |
+| Elección (2024-2025) MEDIUM | 0,0136 | 0,0112 | 34 de 42 | 0,0001 |
+| Elección (2024-2025) HARD | 0,0099 | 0,0077 | 31 de 37 | 0,0000 |
+| Confirmación (2026) SOFT | 0,0200 | 0,0174 | 11 de 17 | 0,3323 |
+| Confirmación (2026) MEDIUM | 0,0161 | 0,0130 | 14 de 22 | 0,2863 |
+| **Confirmación (2026) HARD** | 0,0131 | 0,0085 | **15 de 16** | **0,0005** |
+| Tres temporadas SOFT | 0,0390 | 0,0303 | 26 de 38 | 0,0336 |
+| Tres temporadas MEDIUM | 0,0143 | 0,0119 | **49 de 64** | 0,0000 |
+| Tres temporadas HARD | 0,0107 | 0,0078 | **44 de 53** | 0,0000 |
+
+En 2026 las tres medianas mejoraron, pero el que confirma con significancia es HARD. Quitar el
+filtro de ritmo **del todo** salió peor que las dos reglas, en los dos conjuntos: el filtro hace
+falta, lo que estaba mal era la referencia.
+
+Reproducir toda la evidencia de esta tabla: `uv run python scripts/comparar_filtros.py`, 1,3 s y
+sin red. Recalcula **las dos reglas** desde las columnas crudas del CSV, así que el resultado no
+depende de cuál esté aplicada hoy.
+
+### Qué costó y qué rompió
+
+- **Deja menos vueltas limpias, no más.** Las tres temporadas pasan de 57.894 (72,5 %) a
+  **54.122 (67,8 %)**. Rescata 1.307 vueltas que el 107 % botaba injustamente y bota 5.079 que el
+  107 % dejaba pasar. Contar solo lo rescatado sería vender el cambio.
+- **Le tumbó a la etapa 8 su único hallazgo significativo.** El circuito pasó de ganarle al
+  calendario 36 de 55 a 32 de 55 en HARD. Está documentado arriba, con el piso de ruido que
+  demuestra que no es el filtro tapando la señal.
+- **Hizo aparecer INTERMEDIATE.** 6 carreras de lluvia que antes no tenían vueltas limpias
+  suficientes para estimar nada.
+- **Reabrió el punto 1.3 de la etapa 1.** El filtro viejo botaba tan poco que el sesgo de
+  selección era inofensivo por tamaño; el nuevo bota diez veces más y hubo que volver a medirlo.
+  De los **6.121 cortes**, el 34,8 % cae en el tercio final de su stint contra el 33,4 % de las
+  59.723 vueltas evaluables, y la posición mediana de un corte es 0,44 del stint contra 0,50 de
+  todas: **no le corta la cola al stint**. Cuidado con el campo `sesgo_lentas_para_su_stint`, que
+  compara edades crudas: las cortadas salen más viejas porque los stints largos aportan casi todos
+  los cortes y casi todas las vueltas viejas.
+
+### Los prototipos que salieron negativos
+
+Cuatro, y vale la pena que queden escritos:
+
+1. **Ritmo del campo medido + mediana local de ±2 vueltas.** Dejaba más vueltas (83,8 %) y
+   **empeoró** el error fuera de muestra (HARD de 0,0255 a 0,0354). Dos defectos: la ventana de
+   ±2 sesga los bordes del stint —la última vuelta solo tiene vecinas más rápidas— y la regla
+   medida marcaba 4.031 vueltas donde `race_control` marcaba 12.989, o sea que admitía vueltas de
+   safety car de verdad. **`race_control` se queda**; lo que se reemplazó es solo la regla de
+   ritmo.
+2. **Residuo contra una recta de Theil-Sen, en segundos.** Nueve pruebas pareadas, p = 1,000 en
+   todas, a 1,0 / 1,5 / 2,0 / 3,0 s. Ningún umbral le gana al filtro de entonces fuera de muestra.
+3. **Concordancia entre mitades con una sola partición par/impar.** Sirvió para descartar «sin
+   filtro» pero una sola partición es ruidosa; de ahí salieron las 20 al azar.
+4. **Diez variantes medidas de una.** El ganador fue «mediana + 1,5 %», y se descartó la cifra
+   justamente por eso: elegir el mejor de treinta comparaciones es elegir ruido.
+
+### Lo que queda abierto
+
+- **La bandera de tráfico sigue sin existir en `tabla_vueltas`.** Era la otra mitad del punto 4
+  del plan. Hoy el tráfico solo se mide en `costo_neto_de_parada`; en la tabla de vueltas, una
+  vuelta lenta por ir detrás de otro carro se descarta como si fuera ruido en vez de marcarse como
+  lo que es.
+- **El 1 % no se volvió a tocar después de confirmarlo.** Si algún día se reajusta, hay que elegir
+  con datos nuevos: 2026 ya se gastó como conjunto de confirmación.
+- **Las salidas viejas de `salidas/` quedaron desactualizadas** y no se pueden regenerar sin red
+  (ver abajo).
+
+Código: `_marcar_lentas_para_su_stint` en `datos_f1.py` —función pura, usada tanto por
+`_construir_vueltas` sobre datos de OpenF1 como por `scripts/refiltrar_temporadas.py` sobre los CSV
+versionados, para que no haya dos reglas que se desalineen—, más
+`scripts/comparar_filtros.py` y 11 pruebas en `tests/test_filtro_de_ritmo.py`, una de ellas de
+idempotencia.
+
+### Salidas que quedaron viejas y no se pueden regenerar sin red
+
+Los CSV de temporada y el de validación se volvieron a generar sin tocar la red. **No así** los
+`f1_multicarrera_*_degradacion.csv`, los CSV por carrera sueltos y los informes del agente en
+`salidas/`: se produjeron con el filtro del 107 % y regenerarlos exige la API o el caché de Redis,
+que hoy no está arriba. Una corrida completa del agente cuesta ≈ US$1,50. **Quedan marcados como
+viejos en vez de borrados**, porque borrarlos escondería que existieron.
 
 ---
 
