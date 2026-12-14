@@ -579,7 +579,7 @@ primera consulta de un domingo de carrera se quedaba pegada para siempre con dat
 | Pérdida en la vuelta de entrada | 3,98 s (p25 2,72 · p75 5,29) |
 | Pérdida en la vuelta de salida | 19,14 s (p25 16,97 · p75 21,21) |
 | Pérdida en la vuelta de calentamiento | **−0,11 s** (p25 −0,50 · p75 +0,33) |
-| Amortización mediana | 15,6 vueltas |
+| Amortización mediana | 16,0 vueltas (15,6 a pista libre · 17,4 en tráfico) |
 | Paradas bajo neutralización | 331, mediana 21,96 s |
 
 Y lo que esto cambia:
@@ -590,7 +590,7 @@ Y lo que esto cambia:
    referencia de esa vuelta arranca en la vuelta +3 a propósito, así que la vuelta de
    calentamiento no entra en su propio patrón de comparación.
 2. **`lane_duration` acierta en promedio y falla por circuito.** La diferencia mediana parada a
-   parada es de solo **−0,12 s**, pero los cuartiles están en −1,74 y +1,19, y por circuito va de
+   parada es de solo **−0,13 s**, pero los cuartiles están en −1,74 y +1,19, y por circuito va de
    **−8,21 s en Silverstone** a **+3,22 s en Melbourne**. O sea: usar `lane_duration` como costo
    neto no produce un sesgo sistemático, produce un error de hasta 8 s en la carrera concreta que
    se esté analizando. Para un undercut de 2 s, eso lo decide todo.
@@ -601,7 +601,7 @@ Y lo que esto cambia:
    tiempo; eso esta herramienta no lo mide.
 4. **El tráfico, medido, no muestra lo que dice el folclore.** De 1.493 paradas con gap medido,
    285 salieron a menos de 1,5 s del carro de adelante. La ganancia por vuelta tras parar baja de
-   1,29 a 1,20 s y la amortización sube de 15,6 a 17,4 vueltas — en la dirección esperada, pero
+   1,29 a 1,20 s y la amortización sube de 15,6 a 17,4 vueltas (16,0 en el total) — en la dirección esperada, pero
    chico. **Y al apretar el umbral el efecto no crece, que es lo que lo desmiente:**
 
    | Umbral | Paradas en tráfico | Ganancia en tráfico | Ganancia a pista libre |
@@ -652,7 +652,7 @@ de entrada, Melbourne daba 33 de 36 paradas `sin_referencia_antes`. Se lee de la
 - **`ganancia_por_vuelta_tras_parar` mezcla** neumático nuevo, carro más liviano y pista más
   engomada. Sirve de cota superior del aporte del neumático, no como el aporte.
 
-Salida: `salidas/f1_paradas_2024_2026.csv`, 2.586 filas y 32 columnas, una por parada.
+Salida: `salidas/f1_paradas_2024_2026.csv`, 2.586 filas y 33 columnas, una por parada.
 
 ---
 
