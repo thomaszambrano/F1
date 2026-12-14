@@ -35,6 +35,7 @@ Este plan ordena las dos cosas en un solo camino y dice qué bloquea a qué.
 | Contexto de tráfico | **Existe (etapa 7): gap al carro de adelante en la vuelta previa, la de salida y la de calentamiento, opcional porque cuesta 25.000 filas por carrera** |
 | Validación entre carreras | No existe |
 | Set de evaluación del agente | No existe |
+| Integración continua | **Existe (14 dic 2026): 114 pruebas, `ruff` y vigilancia de secretos en `.github/workflows/ci.yml`** |
 | Servidor propio para el agente (etapa 0) | **Medido el 12 dic 2026: no alcanza.** Prefill a 34 tok/s en `E5.Flex` de 1 OCPU; el umbral pedía 20k tokens en 60 s y dio 597 s. La misión completa se va a Modal |
 | Fases 2 a 5 | Nada escrito |
 
@@ -653,6 +654,51 @@ de entrada, Melbourne daba 33 de 36 paradas `sin_referencia_antes`. Se lee de la
   engomada. Sirve de cota superior del aporte del neumático, no como el aporte.
 
 Salida: `salidas/f1_paradas_2024_2026.csv`, 2.586 filas y 33 columnas, una por parada.
+
+---
+
+## Integración continua ✅ MONTADA (14 dic 2026)
+
+No era una etapa del plan y por eso vale anotar por qué se adelantó: al revisar la PR de las
+etapas 0 a 7 aparecieron **tres cifras mal en los documentos** —la amortización mediana era la
+del subgrupo que salió a pista libre y no la del total, la diferencia con `lane_duration` decía
+−0,12 cuando es −0,13, y el CSV tenía 33 columnas y no 32—. Las tres habían pasado por una
+lectura atenta sin que nada las atajara. Un repo que publica números necesita que algo los
+recalcule solo.
+
+Tres trabajos en `.github/workflows/ci.yml` y 114 pruebas que corren en 1,2 s:
+
+| Trabajo | Qué revisa |
+|---|---|
+| `calidad` | `ruff` con reglas de error (F, E4/E7/E9, B, SIM, UP, I, C4) y que todo compile |
+| `pruebas` | La suite en Python 3.11 y 3.13, y que ninguna prueba haya escrito en `salidas/` |
+| `secretos` | `.env` versionado, llaves de API, archivos de más de 10 MB y puertos de Redis u Ollama publicados en `0.0.0.0` |
+
+Lo que cubre cada suite está documentado en `CLAUDE.md`. Dos decisiones que conviene no revisar
+dos veces:
+
+1. **Ninguna prueba toca OpenF1.** El arreglo `sin_red` cambia el cliente de httpx por uno que
+   revienta. El tope real son 24 peticiones por minuto: una suite que consulte en cada corrida
+   le gasta la cuota a quien esté bajando una temporada.
+2. **E501 (línea larga) queda fuera de `ruff`.** Las líneas largas son descripciones de
+   herramientas, y una descripción es prompt.
+
+### Dos defectos reales que aparecieron al montarla
+
+- **Amortización de −67,1 vueltas.** `vueltas_para_amortizar` dividía el costo neto por la
+  ganancia por vuelta sin mirar el signo. En 9 paradas el costo neto es negativo —parar salió
+  gratis, 16 de las 19 negativas son bajo neutralización— y el resultado era un número negativo
+  marcado además como `amortiza_antes_del_final: True`. Ahora un costo neto negativo se reporta
+  como **0 vueltas**: se amortizó de entrada. Ninguna cifra publicada se movió, porque las 9
+  filas estaban por debajo de la mediana en los dos casos.
+- **Un cierre que no ataba la variable del bucle.** `referencia_de_vuelta`, dentro del bucle de
+  paradas de `costo_neto_de_parada`, usaba `numero` del bucle por enlace tardío. Funcionaba
+  porque se llamaba en la misma iteración, pero bastaba mover la llamada para romperlo en
+  silencio: ahora la variable va atada como parámetro.
+
+**Lo que la CI no revisa, y hay que decirlo:** que las cifras sean correctas. Comprueba que los
+documentos digan lo que dicen los CSV y que los CSV cuadren consigo mismos, no que la
+metodología detrás sea la adecuada.
 
 ---
 

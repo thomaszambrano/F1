@@ -42,7 +42,7 @@ import gzip
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 PREFIJO = "openf1:v1:"
@@ -70,8 +70,8 @@ def recien_corrida(fin_sesion: str | None) -> bool:
     except (TypeError, ValueError):
         return False
     if fin.tzinfo is None:
-        fin = fin.replace(tzinfo=timezone.utc)
-    return (datetime.now(timezone.utc) - fin).total_seconds() < VENTANA_FRESCA
+        fin = fin.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - fin).total_seconds() < VENTANA_FRESCA
 
 
 def ttl_de(endpoint: str, fin_sesion: str | None = None) -> int:
@@ -270,8 +270,9 @@ async def _cli(argumentos: list[str]) -> int:
 
 if __name__ == "__main__":
     try:
-        from dotenv import load_dotenv
         from pathlib import Path
+
+        from dotenv import load_dotenv
 
         load_dotenv(Path(__file__).resolve().parent / ".env")
     except ImportError:

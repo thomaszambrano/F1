@@ -342,6 +342,53 @@ seriedad.
 
 Salida: `salidas/f1_paradas_2024_2026.csv`, 2.586 filas, una por parada.
 
+## La CI: qué filtra y qué no (14 dic 2026)
+
+`.github/workflows/ci.yml`, tres trabajos, y **114 pruebas que corren en 1,2 s sin tocar la red**.
+
+| Trabajo | Qué revisa |
+|---|---|
+| `calidad` | `ruff` con reglas de error (F, E4/E7/E9, B, SIM, UP, I, C4) y que todo compile |
+| `pruebas` | La suite entera en Python 3.11 y 3.13, y que ninguna prueba haya escrito en `salidas/` |
+| `secretos` | Que no entre `.env`, ni una llave de API, ni un archivo de más de 10 MB, ni un puerto de Redis u Ollama publicado en `0.0.0.0` |
+
+Las pruebas están divididas por lo que protegen, no por archivo:
+
+- **`test_econometria.py`** — la aritmética de la que cuelgan todas las cifras. Datos sintéticos
+  con respuesta conocida: Gauss contra un sistema resuelto a mano, recuperación exacta de
+  coeficientes sin ruido, y la equivalencia del centrado por grupo con meter variables dummy
+  (Frisch-Waugh-Lovell), que es la promesa entera de `_efectos_fijos`. La más importante:
+  **con 20 grupos de ruido idéntico adentro, el error agrupado tiene que salir más ancho que el
+  clásico**. Si el sandwich se rompe, esa prueba se cae y ninguna otra lo notaría.
+- **`test_reglas_de_datos.py`** — qué vuelta cuenta como neutralizada, cómo se leen las fechas
+  raras de OpenF1, que `nombre_archivo_seguro` no deje escribir fuera de `salidas/`, y el TTL
+  por edad de sesión de la etapa 6c.
+- **`test_contrato_csv.py`** — los CSV versionados contra las listas `COLUMNAS_*` del código, y
+  las identidades de cada fila: que `costo_neto` sea de verdad la suma de las dos pérdidas, que
+  toda parada sin cifra traiga motivo y ninguna con cifra lo traiga, y que `salio_en_trafico` sea
+  exactamente `gap_en_la_salida < 1,5` y no una heurística aparte.
+- **`test_cifras_documentadas.py`** — **el filtro que más falta hacía.** Recalcula desde los CSV
+  cada número que afirman `CLAUDE.md`, el `README` y este plan, y además exige que el texto
+  exacto aparezca en el documento. Se cae de los dos lados: si cambian los datos sin actualizar
+  el texto, y si alguien edita el texto sin mirar los datos.
+- **`test_herramientas.py`** — la descripción de una herramienta **es prompt**: si cita una
+  columna que no existe, el agente la va a buscar y va a improvisar. La prueba extrae cada
+  nombre entre comillas invertidas de cada descripción y exige que exista en alguna lista de
+  columnas, en el esquema de la herramienta o en un vocabulario declarado a mano.
+
+**Ninguna prueba toca OpenF1.** El arreglo `sin_red` de `tests/conftest.py` cambia el cliente de
+httpx por uno que revienta: una prueba que intente salir falla en vez de pedir. No es purismo
+—es que el tope real son 24 peticiones por minuto y una suite que consulte en cada corrida le
+gasta la cuota a quien esté bajando una temporada.
+
+**Lo que la CI NO revisa, y hay que decirlo:** que las cifras sean *correctas*. Comprueba que los
+documentos digan lo que dicen los CSV y que los CSV cuadren consigo mismos, no que la
+metodología detrás sea la adecuada. Eso sigue siendo trabajo de leer el resultado y dudar de él.
+
+**E501 queda fuera a propósito.** Las líneas largas de este repo son descripciones de
+herramientas, y una descripción es prompt: partirla en tres no la mejora y sí estorba al leerla
+como la lee el modelo.
+
 ## Cómo correr
 
 ```bash
@@ -439,6 +486,8 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
 - Cuando cambien los números o las decisiones, **actualizar este archivo**: es el contexto de
   la próxima sesión.
 
+- **Antes de dar algo por terminado, `uv run pytest`.** Son 114 pruebas en 1,2 s y ninguna toca la red. Si cambias una cifra de un documento, la prueba que la recalcula desde el CSV te dice si el dato la respalda.
+
 ## Historial
 
 - **25 nov 2026** — Se construyó `datos_f1.py` (5 herramientas), se adaptó el agente del
@@ -474,3 +523,9 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
   de que sirviera (Yeda 119 s, Hungría con banderas que no eran neutralizaciones, Interlagos
   1.539 s), y el resultado del tráfico salió **negativo**: el efecto no crece al apretar el
   umbral, así que no es aerodinámica.
+- **14 dic 2026** — CI en GitHub Actions: 114 pruebas (econometría con datos sintéticos,
+  contrato de los CSV, cifras de los documentos recalculadas desde los datos, y las descripciones
+  de las herramientas contra las columnas que existen), `ruff` con reglas de error y un trabajo
+  que vigila secretos y puertos publicados. Montándola aparecieron dos defectos reales: una
+  amortización de **−67,1 vueltas** (costo neto negativo dividido por ganancia positiva, ahora 0)
+  y un cierre que no ataba la variable del bucle en `costo_neto_de_parada`.

@@ -1,5 +1,7 @@
 # Agente de datos de F1 — muro de boxes
 
+[![CI](https://github.com/thomaszambrano/F1/actions/workflows/ci.yml/badge.svg)](https://github.com/thomaszambrano/F1/actions/workflows/ci.yml)
+
 Agente autónomo construido con el **Claude Agent SDK para Python** que usa la API pública de
 [OpenF1](https://openf1.org) para producir dos cosas que un modelo de estrategia necesita
 antes de existir:
@@ -141,6 +143,25 @@ informe es trazable a una llamada concreta.
 
 El contexto completo —decisiones, trampas verificadas de la API, metodología y hoja de ruta—
 está en [`CLAUDE.md`](CLAUDE.md), que Claude Code lee automáticamente al abrir la carpeta.
+
+### Qué revisa la CI
+
+`uv run pytest`: **114 pruebas en 1,2 s, ninguna toca la red** (un arreglo de pytest revienta
+cualquier intento de salir a OpenF1, cuyo tope real son 24 peticiones por minuto).
+
+| Suite | Qué protege |
+|---|---|
+| `test_econometria.py` | Los mínimos cuadrados escritos a mano, con datos sintéticos de respuesta conocida: equivalencia del centrado por grupo con variables dummy, y que el error agrupado salga más ancho que el clásico cuando el ruido es común dentro del grupo |
+| `test_reglas_de_datos.py` | Qué vuelta cuenta como neutralizada, las fechas raras de OpenF1, el TTL por edad de sesión y que el nombre de archivo que propone el modelo no escriba fuera de `salidas/` |
+| `test_contrato_csv.py` | Los CSV versionados contra las listas de columnas del código, y que cada fila cuadre consigo misma |
+| `test_cifras_documentadas.py` | Cada cifra de este README, de `CLAUDE.md` y del plan, recalculada desde los CSV |
+| `test_herramientas.py` | Que ninguna descripción de herramienta —que es prompt— cite una columna que no existe |
+
+Más `ruff` con reglas de error y un trabajo que rechaza un `.env` versionado, una llave de API, un
+archivo de más de 10 MB o un puerto de Redis u Ollama publicado en `0.0.0.0`.
+
+**Lo que la CI no revisa:** que las cifras sean correctas. Comprueba que los documentos digan lo
+que dicen los datos, no que la metodología sea la adecuada.
 
 ## Qué falta
 
