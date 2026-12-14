@@ -2259,6 +2259,451 @@ async def costo_neto_de_parada(args: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+# =========================================================================== #
+# 8. VALIDACIÓN DEJANDO CARRERAS AFUERA (etapa 8)
+# =========================================================================== #
+
+COLUMNAS_VALIDACION = [
+    "session_key", "year", "circuito", "compound", "vueltas_evaluadas", "stints_evaluados",
+    "stints_con_pendiente", "pendiente_observada", "error_pendiente_observada",
+    "pendiente_calendario", "pendiente_circuito", "pendiente_encogida", "peso_al_circuito",
+    "ediciones_del_circuito", "years_de_referencia",
+    "mae_vuelta_sin_degradacion", "mae_vuelta_calendario", "mae_vuelta_circuito",
+    "mae_vuelta_encogido", "mae_stint_sin_degradacion", "mae_stint_calendario",
+    "mae_stint_circuito", "mae_stint_encogido", "error_carrera_calendario",
+    "error_carrera_circuito", "error_carrera_encogido", "error_carrera_sin_degradacion",
+    "ganador_en_la_carrera",
+]
+
+MIN_VUELTAS_STINT = 4            # un stint más corto no aporta nada a una pendiente
+MIN_VUELTAS_STINT_PENDIENTE = 6  # y por debajo de esto su pendiente propia es puro ruido
+MODELOS = ("sin_degradacion", "calendario", "circuito", "circuito_encogido")
+
+
+def _vueltas_de_csv(rutas: list[Path]) -> list[dict[str, Any]]:
+    """Lee vueltas limpias de los CSV de temporada ya construidos. No toca la red.
+
+    Volver a pedirle 71 carreras a OpenF1 para validar es gastar la cuota en datos que ya
+    están en el repo. El filtro de ritmo (UMBRAL_RITMO) quedó aplicado cuando se construyó
+    el CSV: validar sobre otro umbral exige reconstruir la temporada, no releer el archivo.
+    """
+    filas: list[dict[str, Any]] = []
+    for ruta in rutas:
+        with ruta.open(encoding="utf-8-sig", newline="") as archivo:
+            for cruda in csv.DictReader(archivo):
+                if str(cruda.get("limpia", "")).strip().lower() not in ("true", "1", "si", "sí"):
+                    continue
+                compuesto = str(cruda.get("compound") or "").strip()
+                if not compuesto:
+                    continue
+                try:
+                    filas.append({
+                        "session_key": int(cruda["session_key"]),
+                        "year": int(cruda["year"]),
+                        "circuito": str(cruda.get("circuito") or "").strip(),
+                        "compound": compuesto,
+                        "driver_number": int(cruda["driver_number"]),
+                        "stint_number": int(cruda["stint_number"]),
+                        "edad_neumatico": int(cruda["edad_neumatico"]),
+                        "lap_duration": float(cruda["lap_duration"]),
+                    })
+                except (TypeError, ValueError, KeyError):
+                    continue
+    return filas
+
+
+def _suficientes(filas: list[dict[str, Any]], min_stint: int) -> tuple[dict, dict, dict, dict]:
+    """Estadísticos suficientes por (carrera, compuesto), centrando DENTRO de cada stint.
+
+    Con un intercepto por stint la pendiente es Sxy/Sxx, y los dos sumandos son ADITIVOS
+    entre carreras. Dejar una carrera afuera es RESTAR la suya, no reajustar el modelo: la
+    cifra que sale es idéntica a la del reajuste completo, no una aproximación. Eso vuelve
+    las 71 particiones un recorrido lineal en vez de 71 regresiones sobre 57.000 vueltas.
+    """
+    info: dict[int, dict[str, Any]] = {}
+    por_stint: dict[tuple, list[tuple[int, float]]] = {}
+    for f in filas:
+        info[f["session_key"]] = {"year": f["year"], "circuito": f["circuito"]}
+        clave = (f["session_key"], f["compound"], f["driver_number"], f["stint_number"])
+        por_stint.setdefault(clave, []).append((f["edad_neumatico"], f["lap_duration"]))
+
+    suf: dict[tuple, list[float]] = {}        # (sk, comp) -> [n, g, Sxx, Sxy, Syy]
+    pares: dict[tuple, list[tuple[float, float]]] = {}
+    pendientes: dict[tuple, list[float]] = {}  # pendiente observada de cada stint largo
+    for (sk, comp, _dn, _st), v in por_stint.items():
+        if len(v) < min_stint:
+            continue
+        media_a = sum(x[0] for x in v) / len(v)
+        media_y = sum(x[1] for x in v) / len(v)
+        sxx = sum((x[0] - media_a) ** 2 for x in v)
+        if sxx <= 0:
+            continue
+        sxy = sum((x[0] - media_a) * (x[1] - media_y) for x in v)
+        syy = sum((x[1] - media_y) ** 2 for x in v)
+        s = suf.setdefault((sk, comp), [0.0] * 5)
+        s[0] += len(v)
+        s[1] += 1
+        s[2] += sxx
+        s[3] += sxy
+        s[4] += syy
+        destino = pares.setdefault((sk, comp), [])
+        for edad, dur in v:
+            destino.append((edad - media_a, dur - media_y))
+        if len(v) >= MIN_VUELTAS_STINT_PENDIENTE:
+            pendientes.setdefault((sk, comp), []).append(sxy / sxx)
+    return suf, pares, pendientes, info
+
+
+def _pendiente_de(suf: dict, claves: list[tuple]) -> dict[str, Any] | None:
+    """Pendiente neta y su error sumando los estadísticos suficientes de varias carreras."""
+    n = g = 0.0
+    sxx = sxy = syy = 0.0
+    for k in claves:
+        s = suf.get(k)
+        if not s:
+            continue
+        n += s[0]
+        g += s[1]
+        sxx += s[2]
+        sxy += s[3]
+        syy += s[4]
+    gl = n - g - 1
+    if sxx <= 0 or gl < 1:
+        return None
+    b = sxy / sxx
+    sigma2 = max(syy - sxy * sxy / sxx, 0.0) / gl
+    return {"b": b, "se": (sigma2 / sxx) ** 0.5, "n": int(n), "stints": int(g)}
+
+
+def _tau_entre_circuitos(estimaciones: list[tuple[float, float]]) -> float:
+    """Varianza ENTRE circuitos por encima del error de muestreo (DerSimonian-Laird).
+
+    Es la misma que la etapa 6b usó para el I² de 97,7 %. Aquí tiene otro oficio: fija
+    cuánto se le puede creer a la pendiente propia de un circuito frente al promedio del
+    calendario. Si la dispersión entre circuitos es grande, el promedio no informa.
+    """
+    utiles = [(b, se) for b, se in estimaciones if se and se > 0]
+    if len(utiles) < 2:
+        return 0.0
+    pesos = [1 / se ** 2 for _b, se in utiles]
+    suma = sum(pesos)
+    media = sum(w * b for w, (b, _se) in zip(pesos, utiles, strict=True)) / suma
+    q = sum(w * (b - media) ** 2 for w, (b, _se) in zip(pesos, utiles, strict=True))
+    c = suma - sum(w * w for w in pesos) / suma
+    return max((q - (len(utiles) - 1)) / c, 0.0) if c > 0 else 0.0
+
+
+def _prueba_de_signo(mejores: int, total: int) -> float | None:
+    """Valor p a dos colas de que un modelo gane 'mejores' de 'total' carreras por azar."""
+    if total < 1 or mejores > total:
+        return None
+    cola = sum(math.comb(total, i) for i in range(mejores, total + 1)) / 2 ** total
+    return _redondear(min(1.0, 2 * cola), 4)
+
+
+@tool(
+    "validar_por_carreras",
+    "Valida el modelo de degradación DEJANDO CARRERAS AFUERA: para cada carrera estima la "
+    "pendiente con las OTRAS y mide el error contra lo que esa carrera hizo de verdad. "
+    "Responde la única pregunta que vuelve publicable un número de degradación: ¿predice una "
+    "carrera que el modelo no vio? Compara cuatro modelos — 'sin_degradacion' (el neumático "
+    "no se degrada, la línea base honesta), 'calendario' (una pendiente agrupada de todas las "
+    "demás carreras), 'circuito' (la pendiente de las OTRAS ediciones del mismo circuito) y "
+    "'circuito_encogido' (el circuito encogido hacia el calendario según cuánta dispersión "
+    "real haya entre circuitos) — en tres niveles: el tiempo de cada vuelta, la pendiente de "
+    "cada stint y la pendiente de la carrera entera, cada uno con su piso de ruido para saber "
+    "si la comparación discrimina algo o solo mide azar. Nunca parte las vueltas de una misma "
+    "carrera entre entrenamiento y prueba. Lee los CSV de temporada que ya construyó "
+    "construir_temporada y NO le pide nada a OpenF1: pásale 'years'. OJO con la lectura: lo "
+    "que se valida es la pendiente NETA (degradación menos aligeramiento), porque dentro de "
+    "un stint la edad del neumático y las vueltas que faltan son colineales exactas y la "
+    "degradación pura no se identifica fuera de muestra.",
+    {
+        "type": "object",
+        "properties": {
+            "years": {
+                "type": "array",
+                "items": {"type": "integer"},
+                "description": "Temporadas a validar, ej. [2024, 2025, 2026]. Lee "
+                               "salidas/f1_temporada_AÑO_Race_vueltas.csv, que construye construir_temporada.",
+            },
+            "archivos": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Alternativa a 'years': nombres de CSV de vueltas dentro de salidas/.",
+            },
+            "compuestos": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Compuestos a validar, ej. ['SOFT','MEDIUM','HARD']. Por defecto todos los que alcancen.",
+            },
+            "min_vueltas_carrera": {
+                "type": "integer",
+                "description": "Vueltas limpias mínimas de un compuesto en una carrera para evaluarla (por defecto 30).",
+            },
+            "nombre_archivo": {"type": "string", "description": "Nombre del CSV de salida (sin .csv)."},
+        },
+    },
+    annotations=ESCRIBE,
+)
+async def validar_por_carreras(args: dict[str, Any]) -> dict[str, Any]:
+    minimo = int(args.get("min_vueltas_carrera") or 30)
+
+    rutas: list[Path] = []
+    for nombre in args.get("archivos") or []:
+        rutas.append(CARPETA_SALIDAS / f"{nombre_archivo_seguro(str(nombre).removesuffix('.csv'))}.csv")
+    for year in args.get("years") or []:
+        try:
+            rutas.append(CARPETA_SALIDAS / f"f1_temporada_{int(year)}_Race_vueltas.csv")
+        except (TypeError, ValueError):
+            return error("'years' debe ser una lista de enteros, ej. [2024, 2025, 2026].")
+    if not rutas:
+        return error(
+            "Pasa 'years' (ej. [2024, 2025, 2026]) o 'archivos'. Esta herramienta valida sobre los CSV "
+            "de temporada ya construidos: si no existen, córrelos antes con construir_temporada."
+        )
+    faltan = [r.name for r in rutas if not r.is_file()]
+    if faltan:
+        return error(
+            f"No están en salidas/: {faltan}. Constrúyelos con construir_temporada antes de validar; "
+            "esta herramienta no le pide nada a OpenF1."
+        )
+
+    filas = _vueltas_de_csv(rutas)
+    if not filas:
+        return error("Los CSV no traen ninguna vuelta limpia con compuesto, edad de neumático y tiempo.")
+
+    suf, pares, pendientes_stint, info = _suficientes(filas, MIN_VUELTAS_STINT)
+    if not suf:
+        return error(
+            f"Ningún stint llegó a {MIN_VUELTAS_STINT} vueltas limpias: no hay nada que validar."
+        )
+
+    pedidos = {str(c).strip().upper() for c in (args.get("compuestos") or [])}
+    compuestos = sorted({c for _sk, c in suf} & pedidos) if pedidos else sorted({c for _sk, c in suf})
+
+    por_circuito: dict[str, list[int]] = {}
+    for sk, datos in info.items():
+        por_circuito.setdefault(datos["circuito"], []).append(sk)
+
+    filas_csv: list[dict[str, Any]] = []
+    resumen: dict[str, Any] = {}
+
+    for compuesto in compuestos:
+        claves = [k for k in suf if k[1] == compuesto]
+        vueltas_totales = int(sum(suf[k][0] for k in claves))
+        if vueltas_totales < 200:
+            resumen[compuesto] = {
+                "vueltas": vueltas_totales,
+                "nota": "Menos de 200 vueltas limpias en todo el conjunto: no se valida nada.",
+            }
+            continue
+
+        # tau² se recalcula dejando afuera la carrera evaluada, no una sola vez al principio:
+        # usarlo con la carrera adentro le pasa información del conjunto de prueba al modelo.
+        evaluadas: list[dict[str, Any]] = []
+        for sk, _c in claves:
+            if suf[(sk, compuesto)][0] < minimo:
+                continue
+            observada = _pendiente_de(suf, [(sk, compuesto)])
+            calendario = _pendiente_de(suf, [k for k in claves if k[0] != sk])
+            if observada is None or calendario is None:
+                continue
+            circuito = info[sk]["circuito"]
+            otras = [(o, compuesto) for o in por_circuito.get(circuito, []) if o != sk and (o, compuesto) in suf]
+            del_circuito = _pendiente_de(suf, otras)
+
+            entre = []
+            for sks in por_circuito.values():
+                p = _pendiente_de(suf, [(o, compuesto) for o in sks if o != sk])
+                if p:
+                    entre.append((p["b"], p["se"]))
+            tau2 = _tau_entre_circuitos(entre)
+            if del_circuito and del_circuito["se"] > 0:
+                peso = tau2 / (tau2 + del_circuito["se"] ** 2)
+                encogida = calendario["b"] + peso * (del_circuito["b"] - calendario["b"])
+            else:
+                peso, encogida = 0.0, calendario["b"]
+
+            betas = {
+                "sin_degradacion": 0.0,
+                "calendario": calendario["b"],
+                "circuito": del_circuito["b"] if del_circuito else None,
+                "circuito_encogido": encogida,
+            }
+            centrados = pares[(sk, compuesto)]
+            suyas = pendientes_stint.get((sk, compuesto), [])
+
+            def mae_vuelta(b: float | None, _c: list = centrados) -> float | None:
+                return sum(abs(cy - b * ca) for ca, cy in _c) / len(_c) if b is not None else None
+
+            def mae_stint(b: float | None, _p: list = suyas) -> float | None:
+                return sum(abs(s - b) for s in _p) / len(_p) if b is not None and _p else None
+
+            # Al nivel de carrera 'sin_degradacion' compite de verdad: su error es el tamaño
+            # de la pendiente observada. Un modelo que no le gane no sabe nada.
+            errores_carrera = {m: abs(observada["b"] - b) if b is not None else None for m, b in betas.items()}
+            # min() devuelve el PRIMER mínimo y MODELOS va de simple a complejo: ante empate
+            # gana el modelo más simple. Sin esto, un circuito sin otra edición deja encogido
+            # idéntico al calendario y el empate se le adjudicaba a uno de los dos al azar.
+            comparables = {m: errores_carrera[m] for m in MODELOS if errores_carrera.get(m) is not None}
+            evaluadas.append({
+                "session_key": sk, "year": info[sk]["year"], "circuito": circuito,
+                "observada": observada, "betas": betas, "peso": peso, "tau": tau2 ** 0.5,
+                "ediciones": len(otras),
+                "years_ref": sorted({info[o]["year"] for o, _ in otras}),
+                "mae_vuelta": {m: mae_vuelta(b) for m, b in betas.items()},
+                "mae_stint": {m: mae_stint(b) for m, b in betas.items()},
+                "error_carrera": errores_carrera,
+                "stints_con_pendiente": len(suyas),
+                "ganador": min(comparables, key=comparables.get) if comparables else None,
+            })
+
+        if len(evaluadas) < 5:
+            resumen[compuesto] = {
+                "carreras_evaluadas": len(evaluadas),
+                "nota": f"Menos de 5 carreras con {minimo}+ vueltas limpias: la validación no diría nada.",
+            }
+            continue
+
+        for e in evaluadas:
+            fila = {
+                "session_key": e["session_key"], "year": e["year"], "circuito": e["circuito"],
+                "compound": compuesto, "vueltas_evaluadas": e["observada"]["n"],
+                "stints_evaluados": e["observada"]["stints"],
+                "stints_con_pendiente": e["stints_con_pendiente"],
+                # Seis decimales y no cuatro, a propósito: dos modelos pueden diferir en 1e-5
+                # s/vuelta y el CSV tiene que poder reproducir cuál ganó. Redondeando a cuatro,
+                # MEDIUM salía con 4 victorias del calendario en vez de 8, puros empates
+                # fabricados por el redondeo. El CSV es registro del cálculo, no una vista.
+                "pendiente_observada": _redondear(e["observada"]["b"], 6),
+                "error_pendiente_observada": _redondear(e["observada"]["se"], 6),
+                "pendiente_calendario": _redondear(e["betas"]["calendario"], 6),
+                "pendiente_circuito": _redondear(e["betas"]["circuito"], 6),
+                "pendiente_encogida": _redondear(e["betas"]["circuito_encogido"], 6),
+                "peso_al_circuito": _redondear(e["peso"], 3),
+                "ediciones_del_circuito": e["ediciones"],
+                "years_de_referencia": " ".join(str(y) for y in e["years_ref"]),
+                "ganador_en_la_carrera": e["ganador"],
+            }
+            for modelo in MODELOS:
+                sufijo = modelo.replace("circuito_encogido", "encogido")
+                fila[f"mae_vuelta_{sufijo}"] = _redondear(e["mae_vuelta"][modelo], 6)
+                fila[f"mae_stint_{sufijo}"] = _redondear(e["mae_stint"][modelo], 6)
+                fila[f"error_carrera_{sufijo}"] = _redondear(e["error_carrera"][modelo], 6)
+            filas_csv.append(fila)
+
+        def medianas(campo: str, _ev: list = evaluadas) -> dict[str, Any]:
+            salida = {}
+            for modelo in MODELOS:
+                valores = [e[campo][modelo] for e in _ev if e[campo].get(modelo) is not None]
+                salida[modelo] = _redondear(statistics.median(valores), 4) if valores else None
+            return salida
+
+        # Comparación pareada: la misma carrera bajo los dos modelos. Comparar medianas
+        # sueltas escondería que un modelo gana en promedio perdiendo en casi todas.
+        comparaciones = {}
+        for modelo, contra in (("calendario", "sin_degradacion"), ("circuito", "calendario"),
+                               ("circuito_encogido", "calendario")):
+            duplas = []
+            for e in evaluadas:
+                propio = e["error_carrera"].get(modelo)
+                rival = e["error_carrera"].get(contra)
+                if propio is not None and rival is not None:
+                    duplas.append((propio, rival))
+            if not duplas:
+                continue
+            gana = sum(1 for propio, rival in duplas if propio < rival)
+            comparaciones[f"{modelo}_contra_{contra}"] = {
+                "carreras": len(duplas),
+                "gana": gana,
+                "p_signo": _prueba_de_signo(gana, len(duplas)),
+                "mejora_mediana_seg_por_vuelta": _redondear(
+                    statistics.median(rival - propio for propio, rival in duplas), 4
+                ),
+            }
+
+        errores_carrera_mediana = {}
+        for modelo in MODELOS:
+            valores = [e["error_carrera"][modelo] for e in evaluadas if e["error_carrera"].get(modelo) is not None]
+            errores_carrera_mediana[modelo] = _redondear(statistics.median(valores), 4) if valores else None
+
+        piso_carrera = statistics.median(e["observada"]["se"] for e in evaluadas)
+        mejor = min(
+            (m for m in MODELOS if errores_carrera_mediana.get(m) is not None),
+            key=lambda m: errores_carrera_mediana[m],
+        )
+        resumen[compuesto] = {
+            "carreras_evaluadas": len(evaluadas),
+            "vueltas_evaluadas": int(sum(e["observada"]["n"] for e in evaluadas)),
+            "pendiente_calendario_tipica_seg_por_vuelta": _redondear(
+                statistics.median(e["betas"]["calendario"] for e in evaluadas), 4
+            ),
+            "dispersion_entre_circuitos_tau": _redondear(
+                statistics.median(e["tau"] for e in evaluadas), 4
+            ),
+            "peso_mediano_al_circuito": _redondear(statistics.median(e["peso"] for e in evaluadas), 3),
+            "nivel_carrera": {
+                "error_mediano_de_la_pendiente_seg_por_vuelta": errores_carrera_mediana,
+                "piso_de_ruido_seg_por_vuelta": _redondear(piso_carrera, 4),
+                "mejor_modelo": mejor,
+                "discrimina": bool(errores_carrera_mediana[mejor] > piso_carrera * 1.5),
+            },
+            "nivel_stint": {
+                "mae_mediano_de_la_pendiente_seg_por_vuelta": medianas("mae_stint"),
+                "stints_con_pendiente": sum(e["stints_con_pendiente"] for e in evaluadas),
+            },
+            "nivel_vuelta": {"mae_mediano_seg": medianas("mae_vuelta")},
+            "comparaciones": comparaciones,
+        }
+
+    if not filas_csv:
+        return error(
+            "Ningún compuesto llegó al mínimo para validarse. Revisa 'resumen' y baja "
+            "'min_vueltas_carrera', o valida más temporadas a la vez."
+        )
+
+    archivo = _escribir_csv(
+        args.get("nombre_archivo")
+        or f"f1_validacion_{'_'.join(str(y) for y in (args.get('years') or [])) or 'temporadas'}",
+        filas_csv, COLUMNAS_VALIDACION,
+    )
+    ganadores = {m: sum(1 for f in filas_csv if f["ganador_en_la_carrera"] == m) for m in MODELOS}
+    sin_otra_edicion = sum(1 for f in filas_csv if f["pendiente_circuito"] is None)
+    return ok({
+        "que_se_valido": "La pendiente NETA por vuelta (degradación menos aligeramiento), dejando "
+                         "cada carrera afuera del entrenamiento que la predice.",
+        "carreras": len({f["session_key"] for f in filas_csv}),
+        "temporadas": sorted({f["year"] for f in filas_csv}),
+        "filas": len(filas_csv),
+        "por_compuesto": resumen,
+        "ganador_por_carrera": ganadores,
+        "filas_sin_otra_edicion_del_circuito": sin_otra_edicion,
+        "como_leerlo": [
+            "El nivel que discrimina es 'nivel_carrera': el error de la pendiente de la carrera "
+            "dejada afuera. Los otros dos están dominados por ruido y se reportan para que se vea.",
+            "'piso_de_ruido' es el error estándar mediano de la pendiente OBSERVADA. Si el error "
+            "del mejor modelo no le saca al menos la mitad, la comparación no discrimina: estaría "
+            "midiendo el azar del muestreo y no el modelo.",
+            "'sin_degradacion' en el nivel carrera es el tamaño de la pendiente observada: un "
+            "modelo que no le gane a eso no sabe nada que no supiera un cronómetro apagado.",
+            "El peso al circuito sale de la dispersión entre circuitos. Cerca de 1 significa que "
+            "el promedio del calendario no informa, que es lo que midió la etapa 6b con I² 97,7 %.",
+        ],
+        "limites": [
+            "No valida la degradación PURA: dentro de un stint la edad y las vueltas restantes "
+            "son colineales exactas, así que fuera de muestra solo se identifica la neta.",
+            "El intercepto de una carrera no se estima sin esa carrera, así que la evaluación "
+            "va sobre desviaciones centradas dentro del stint, no sobre tiempos absolutos.",
+            "El modelo 'circuito' se apoya en otras ediciones del mismo circuito, que son de otra "
+            "temporada y otro carro. Revisa 'years_de_referencia' antes de creerle de más.",
+            f"Solo entran stints de {MIN_VUELTAS_STINT}+ vueltas limpias, y al nivel de stint los "
+            f"de {MIN_VUELTAS_STINT_PENDIENTE}+. Los stints cortos no tienen pendiente estimable.",
+        ],
+        "archivo": archivo,
+    })
+
+
 def crear_servidor_f1():
     """👉 TALLER: si creas una herramienta nueva, defínela arriba con @tool y agrégala aquí."""
     return create_sdk_mcp_server(
@@ -2273,6 +2718,7 @@ def crear_servidor_f1():
             degradacion_por_compuesto,
             degradacion_multicarrera,
             costo_neto_de_parada,
+            validar_por_carreras,
         ],
     )
 

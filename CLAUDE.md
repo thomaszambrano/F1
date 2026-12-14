@@ -39,7 +39,7 @@ Esto es deliberado, no una limitación pendiente de arreglar: el agente no puede
 número ni un método, y cada cifra del informe es trazable a una llamada de herramienta. Si en
 el futuro se le da Bash para explorar modelos de ML, se gana flexibilidad y se pierde eso.
 
-## Las 8 herramientas
+## Las 9 herramientas
 
 ```
 buscar_sesiones(year?, pais?, circuito?, tipo?)        → session_key (SIEMPRE primero)
@@ -50,6 +50,7 @@ construir_temporada(year, tipo?, umbral_ritmo?, max_carreras?, desde?, csv_por_c
 degradacion_por_compuesto(session_key, umbral_ritmo?, min_vueltas?, nombre_archivo?)
 degradacion_multicarrera(session_keys?, year?, tipo?, umbral_ritmo?, min_vueltas_carrera?, ...)
 costo_neto_de_parada(session_key, umbral_ritmo?, umbral_neutralizacion?, marcar_trafico?, ...)
+validar_por_carreras(years?, archivos?, compuestos?, min_vueltas_carrera?, nombre_archivo?)
 ```
 
 - `tabla_vueltas` hace 5 peticiones (sessions, laps, stints, pit, race_control, drivers), une
@@ -342,9 +343,43 @@ seriedad.
 
 Salida: `salidas/f1_paradas_2024_2026.csv`, 2.586 filas, una por parada.
 
+## Qué tan bien predice el modelo (14 dic 2026, etapa 8)
+
+`validar_por_carreras` deja cada carrera afuera, estima con las otras y mide el error contra lo
+que esa carrera hizo. 66 carreras, 26 circuitos, 56.551 vueltas limpias, sin pedirle nada a
+OpenF1: lee los CSV de temporada que ya están en `salidas/`.
+
+**Primero, lo que no se puede validar.** Dentro de un stint `edad_neumatico` y
+`vueltas_restantes` son colineales **exactas** —su suma es constante, verificado a cero de
+máquina sobre 3.187 stints—, así que fuera de muestra solo se identifica la pendiente **neta**.
+La degradación pura de la etapa 6b no es validable dejando carreras afuera: su identificación
+sale de comparar stints dentro de la misma carrera, y esa carrera es la que está afuera.
+
+Error mediano de la pendiente predicha, en segundos por vuelta:
+
+| Compuesto | Carreras | Sin degradación | Calendario | Circuito | Encogido | Piso de ruido |
+|---|---|---|---|---|---|---|
+| SOFT | 39 | 0,0334 | 0,0358 | **0,0151** | 0,0193 | 0,0077 |
+| MEDIUM | 64 | 0,0246 | 0,0249 | **0,0238** | 0,0242 | 0,0044 |
+| HARD | 58 | 0,0239 | 0,0245 | **0,0207** | 0,0208 | 0,0033 |
+
+1. **El promedio del calendario no le gana a suponer que el neumático no se degrada**: 30 de 58
+   carreras en HARD (p = 0,896), **8 de 64 en MEDIUM** (p = 1,0), 15 de 39 en SOFT (p = 1,0). De
+   las 161 filas carrera-compuesto, `sin_degradacion` gana 51. **No publiques una pendiente de
+   calendario como si predijera una carrera.**
+2. **La historia del circuito sí aporta**: `circuito` gana 36 de 55 contra el calendario en HARD
+   (p = 0,030) y el encogido 37 de 58 (p = 0,048). En SOFT el error cae a menos de la mitad.
+3. **Encoger hacia el calendario hace daño.** τ entre circuitos es 0,027 a 0,038 s/vuelta contra
+   pendientes de calendario de −0,011 a 0,000: al circuito propio le toca un peso de 0,94 a
+   0,99. Es el I² de 97,7 % de la etapa 6b medido otra vez, por fuera de muestra.
+
+El MAE por vuelta (0,37 a 0,44 s) y el de la pendiente de un stint suelto se reportan pero no
+discriminan: la pendiente de un solo stint tiene un error estándar de 0,0125 a 0,0250 s/vuelta,
+del tamaño de la señal. **El nivel que decide es el de carrera.**
+
 ## La CI: qué filtra y qué no (14 dic 2026)
 
-`.github/workflows/ci.yml`, tres trabajos, y **114 pruebas que corren en 1,2 s sin tocar la red**.
+`.github/workflows/ci.yml`, tres trabajos, y **147 pruebas que corren en 1 s sin tocar la red**.
 
 | Trabajo | Qué revisa |
 |---|---|
@@ -374,7 +409,14 @@ Las pruebas están divididas por lo que protegen, no por archivo:
 - **`test_herramientas.py`** — la descripción de una herramienta **es prompt**: si cita una
   columna que no existe, el agente la va a buscar y va a improvisar. La prueba extrae cada
   nombre entre comillas invertidas de cada descripción y exige que exista en alguna lista de
-  columnas, en el esquema de la herramienta o en un vocabulario declarado a mano.
+  columnas, en el esquema de la herramienta o en un vocabulario declarado a mano. Desde la
+  etapa 8 la lista de herramientas se saca del módulo y no a mano: antes la prueba de registro
+  comparaba una lista escrita a mano consigo misma, así que una herramienta sin registrar pasaba.
+- **`test_validacion.py`** — que dejar una carrera afuera la deje afuera de verdad. Lo que más
+  importa ahí es que restar los estadísticos suficientes de una carrera dé **exactamente** lo
+  mismo que reajustar el modelo entero sin ella: se comprueba contra `_efectos_fijos` con
+  tolerancia de 1e-10, porque de esa identidad depende que la validación sea barata y honesta
+  al mismo tiempo.
 
 **Ninguna prueba toca OpenF1.** El arreglo `sin_red` de `tests/conftest.py` cambia el cliente de
 httpx por uno que revienta: una prueba que intente salir falla en vez de pedir. No es purismo
@@ -435,9 +477,11 @@ US$0,793. Topes de seguridad: `MAX_TURNOS=40`, `PRESUPUESTO_USD=2`.
    107 % del mejor propio sigue siendo tosco y borra vueltas buenas: en Silverstone 2024 dejaba
    1 parada de 45 calculable. La herramienta de paradas ya no lo usa —se hizo su propia regla de
    vueltas utilizables— pero `tabla_vueltas` y las dos de degradación sí.
-5. **`validar_por_carreras(session_keys[], modelo)`**: validación dejando una carrera afuera,
-   con MAE por carrera contra la línea base. Mientras no exista, "mi modelo es mejor" no es
-   verificable.
+5. ~~**`validar_por_carreras`**: validación dejando una carrera afuera.~~ **Hecha el 14 dic
+   2026** (etapa 8), y el resultado obliga a cambiar el discurso: el promedio del calendario no
+   predice una carrera que el modelo no vio, la historia del circuito sí. Lo que queda abierto es
+   medir cuánto se degrada esa transferencia al cruzar el cambio de reglamento de 2026, y que la
+   degradación **pura** sigue sin validarse porque fuera de muestra no se identifica.
 
 Otras mejoras de capacidad (no de datos): subagente verificador que relea el informe contra
 los CSV; bitácora acumulativa que el agente lea al arrancar y a la que anexe hallazgos (hoy
@@ -486,7 +530,7 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
 - Cuando cambien los números o las decisiones, **actualizar este archivo**: es el contexto de
   la próxima sesión.
 
-- **Antes de dar algo por terminado, `uv run pytest`.** Son 114 pruebas en 1,2 s y ninguna toca la red. Si cambias una cifra de un documento, la prueba que la recalcula desde el CSV te dice si el dato la respalda.
+- **Antes de dar algo por terminado, `uv run pytest`.** Son 147 pruebas en 1 s y ninguna toca la red. Si cambias una cifra de un documento, la prueba que la recalcula desde el CSV te dice si el dato la respalda.
 
 ## Historial
 
@@ -523,6 +567,11 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
   de que sirviera (Yeda 119 s, Hungría con banderas que no eran neutralizaciones, Interlagos
   1.539 s), y el resultado del tráfico salió **negativo**: el efecto no crece al apretar el
   umbral, así que no es aerodinámica.
+- **14 dic 2026** — Etapa 8: `validar_por_carreras`, novena herramienta. 66 carreras dejadas
+  afuera una por una. El promedio del calendario **no le gana a suponer que el neumático no se
+  degrada** (8 de 64 carreras en MEDIUM); la pendiente del propio circuito sí (36 de 55 en HARD,
+  p = 0,030). Y quedó demostrado que dentro de un stint la edad y las vueltas restantes son
+  colineales exactas, así que la degradación *pura* no se puede validar fuera de muestra.
 - **14 dic 2026** — CI en GitHub Actions: 114 pruebas (econometría con datos sintéticos,
   contrato de los CSV, cifras de los documentos recalculadas desde los datos, y las descripciones
   de las herramientas contra las columnas que existen), `ruff` con reglas de error y un trabajo
