@@ -33,9 +33,9 @@ Este plan ordena las dos cosas en un solo camino y dice qué bloquea a qué.
 | Degradación con varias carreras | **Existe (etapa 6b): efecto fijo por carrera y piloto, error agrupado por stint, veredicto de validación propio** |
 | Costo neto de parada | **Existe (etapa 7): 1.497 paradas medidas en 71 carreras; 22,85 s de mediana, por circuito de 19,1 a 28,2 s** |
 | Contexto de tráfico | **Existe (etapa 7): gap al carro de adelante en la vuelta previa, la de salida y la de calentamiento, opcional porque cuesta 25.000 filas por carrera** |
-| Validación entre carreras | No existe |
+| Validación entre carreras | **Existe (14 dic 2026): 66 carreras dejadas afuera una por una en `validar_por_carreras`** |
 | Set de evaluación del agente | No existe |
-| Integración continua | **Existe (14 dic 2026): 114 pruebas, `ruff` y vigilancia de secretos en `.github/workflows/ci.yml`** |
+| Integración continua | **Existe (14 dic 2026): 147 pruebas, `ruff` y vigilancia de secretos en `.github/workflows/ci.yml`** |
 | Servidor propio para el agente (etapa 0) | **Medido el 12 dic 2026: no alcanza.** Prefill a 34 tok/s en `E5.Flex` de 1 OCPU; el umbral pedía 20k tokens en 60 s y dio 597 s. La misión completa se va a Modal |
 | Fases 2 a 5 | Nada escrito |
 
@@ -666,7 +666,8 @@ del subgrupo que salió a pista libre y no la del total, la diferencia con `lane
 lectura atenta sin que nada las atajara. Un repo que publica números necesita que algo los
 recalcule solo.
 
-Tres trabajos en `.github/workflows/ci.yml` y 114 pruebas que corren en 1,2 s:
+Tres trabajos en `.github/workflows/ci.yml` y 147 pruebas que corren en 1 s (eran 114 al montarla,
+la etapa 8 agregó 33):
 
 | Trabajo | Qué revisa |
 |---|---|
@@ -702,20 +703,97 @@ metodología detrás sea la adecuada.
 
 ---
 
-## Etapa 8 — Validación dejando carreras afuera
+## Etapa 8 — Validación dejando carreras afuera ✅ TERMINADA (14 dic 2026)
 
-**Pista A. Depende de:** las etapas 1, 6 y 6b.
+**Pista A. Dependía de:** las etapas 1, 6 y 6b.
 
-- [ ] `validar_por_carreras(session_keys[], modelo)`, con MAE por carrera contra la línea base.
-- [ ] **La unidad es el circuito, no el compuesto.** La etapa 6b midió I² de 97,7 % entre
-      circuitos: validar contra un promedio de calendario sería validar contra un número que no
-      describe ninguna carrera.
-- [ ] Nunca partir vueltas de la misma carrera entre entrenamiento y prueba.
-- [ ] Regla adicional, que falta en el plan original: **al repetir la carrera X en el
-      dashboard, el modelo no puede haberse entrenado con la carrera X.** Si no, el backtest
-      y el resumen final salen mejores de lo que son.
+`validar_por_carreras(years[])` deja cada carrera afuera, estima la pendiente con las **otras**
+y mide el error contra lo que esa carrera hizo de verdad. Corre sobre los tres CSV de temporada
+ya versionados y **no le pide nada a OpenF1**: 66 carreras, 26 circuitos, 56.551 vueltas limpias
+en 2.961 stints, menos de un segundo.
 
-Mientras esto no exista, "mi modelo es mejor" no es verificable.
+Las cuatro reglas del plan se cumplen y una se volvió imposible de romper: como la partición es
+por `session_key`, ninguna vuelta de una carrera puede estar a la vez en el entrenamiento y en
+la prueba. La regla del dashboard —al repetir la carrera X el modelo no puede haberse entrenado
+con X— queda satisfecha por construcción.
+
+### Lo que se puede validar, y lo que no
+
+**Dentro de un stint, `edad_neumatico` y `vueltas_restantes` son colineales exactas.** No
+aproximadamente: `edad + restantes` es constante dentro de un stint, así que centrando por
+stint una variable es el negativo de la otra. Se verificó sobre los 3.187 stints del conjunto y
+la desviación máxima es **cero de máquina**. Consecuencia dura: fuera de muestra solo se
+identifica la pendiente **neta** (degradación menos aligeramiento). La degradación *pura* que
+reporta la etapa 6b no es validable dejando carreras afuera, porque su identificación viene de
+comparar stints distintos dentro de la misma carrera, y esa carrera es justamente la que está
+afuera.
+
+El intercepto de una carrera tampoco se estima sin esa carrera, así que la evaluación va sobre
+desviaciones centradas dentro del stint y no sobre tiempos absolutos. Para el pit wall eso es
+lo correcto de todos modos: el ritmo base del piloto hoy ya se conoce, lo que no se sabe es
+cuánto se va a perder en las próximas vueltas.
+
+### Los cuatro modelos
+
+| Modelo | Qué usa para predecir una carrera |
+|---|---|
+| `sin_degradacion` | nada: el neumático no se degrada. La línea base honesta |
+| `calendario` | una pendiente agrupada de **todas** las demás carreras |
+| `circuito` | la pendiente de las **otras ediciones del mismo circuito** |
+| `circuito_encogido` | el circuito encogido hacia el calendario según la dispersión real entre circuitos |
+
+Los tres niveles de evaluación se reportan, pero el único que discrimina es el de carrera: el
+error de la pendiente de la carrera dejada afuera, contra el error estándar de esa misma
+pendiente observada como piso de ruido. El MAE por vuelta (0,37 a 0,44 s) y el MAE de la
+pendiente de cada stint (0,033 a 0,082 s/vuelta) están dominados por ruido: la pendiente de un
+solo stint tiene un error estándar mediano de 0,0125 a 0,0250 s/vuelta, del mismo tamaño que la
+señal que se busca.
+
+### El resultado: el promedio del calendario no predice nada
+
+Error mediano de la pendiente predicha, en segundos por vuelta (menos es mejor):
+
+| Compuesto | Carreras | `sin_degradacion` | `calendario` | `circuito` | `circuito_encogido` | Piso de ruido |
+|---|---|---|---|---|---|---|
+| SOFT | 39 | 0,0334 | 0,0358 | **0,0151** | 0,0193 | 0,0077 |
+| MEDIUM | 64 | 0,0246 | 0,0249 | **0,0238** | 0,0242 | 0,0044 |
+| HARD | 58 | 0,0239 | 0,0245 | **0,0207** | 0,0208 | 0,0033 |
+
+Tres lecturas, en orden de incomodidad:
+
+1. **El promedio del calendario no le gana a suponer que el neumático no se degrada.** Prueba
+   de signo pareada, carrera por carrera: gana 30 de 58 en HARD (p = 0,896), **8 de 64 en
+   MEDIUM** (p = 1,0) y 15 de 39 en SOFT (p = 1,0). En MEDIUM la pendiente agrupada es 0,0000
+   s/vuelta, así que predecir con ella es predecir con cero haciendo más ruido. De las 161
+   filas carrera-compuesto, `sin_degradacion` gana 51.
+2. **El circuito sí aporta, y en HARD de manera significativa.** `circuito` gana 36 de 55
+   contra el calendario (p = 0,030) y `circuito_encogido` 37 de 58 (p = 0,048). En SOFT el
+   error mediano cae a menos de la mitad (0,0358 → 0,0151), aunque la prueba de signo no la
+   respalda (17 de 32, p = 0,860): gana poco muchas veces y gana mucho pocas.
+3. **Encoger hacia el calendario hace daño.** La dispersión entre circuitos es τ = 0,027 a
+   0,038 s/vuelta contra pendientes de calendario de −0,011 a 0,000: el peso que le toca al
+   circuito propio es 0,94 a 0,99. Forzar el resto del camino hacia un promedio que no describe
+   ninguna carrera empeoró SOFT de 0,0151 a 0,0193.
+
+Esto **confirma la etapa 6b por otra vía**. Allá el I² de 97,7 % decía que casi toda la
+dispersión entre circuitos es real y no muestreo; acá, fuera de muestra, el promedio del
+calendario resulta inútil para predecir y la historia del circuito resulta útil. Son el mismo
+hecho medido dos veces con métodos distintos.
+
+### Lo que queda abierto
+
+- **El circuito se apoya en otra temporada y otro carro.** 2026 cambió el reglamento, y la
+  referencia de una carrera de 2026 puede venir de 2024. La columna `years_de_referencia` deja
+  ver de dónde salió cada predicción; medir cuánto se degrada la transferencia al cruzar el
+  cambio de reglamento no se hizo.
+- **14 de 161 filas no tienen otra edición del circuito** (Madring y Kuala Lumpur son nuevos, y
+  algunos compuestos no se repiten). Ahí `circuito_encogido` cae al calendario, que es lo único
+  que queda.
+- **Nada de esto valida la degradación pura**, que es la cifra que la etapa 6b publica. Queda
+  validada la neta, que es la que se observa en pista.
+
+Salida: `salidas/f1_validacion_2024_2025_2026.csv`, 161 filas y 27 columnas, una por carrera y
+compuesto.
 
 ---
 

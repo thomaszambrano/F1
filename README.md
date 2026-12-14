@@ -94,6 +94,31 @@ igual que safety cars. La herramienta decide por el reloj del campo y, cuando no
 carros con tiempo de vuelta normal, **se niega a medir** en vez de inventarse una referencia: en
 Silverstone 2024 eso descarta 31 de 45 paradas.
 
+### Lo que pasa cuando al modelo se le esconde una carrera
+
+Dejando **cada una de las 66 carreras afuera** del entrenamiento que la predice, el resultado
+incomoda: **el promedio del calendario no le gana a suponer que el neumático no se degrada.**
+
+| Compuesto | Carreras | Sin degradación | Promedio del calendario | Historia del circuito |
+|---|---|---|---|---|
+| SOFT | 39 | 0,0334 | 0,0358 | **0,0151** |
+| MEDIUM | 64 | 0,0246 | 0,0249 | **0,0238** |
+| HARD | 58 | 0,0239 | 0,0245 | **0,0207** |
+
+Error mediano de la pendiente predicha, en segundos por vuelta. La pendiente agrupada de todas
+las demás carreras gana **8 de 64** en MEDIUM (prueba de signo pareada, p = 1,0): predecir con
+ella es predecir con cero haciendo más ruido. Las otras ediciones del mismo circuito sí
+informan —36 de 55 en HARD, p = 0,030— y encoger ese número hacia el promedio del calendario
+**empeora** la predicción, porque la dispersión entre circuitos (τ = 0,027 a 0,038 s/vuelta) es
+varias veces el promedio que se querría imponer. Es el I² de 97,7 % de la sección anterior,
+medido otra vez y por fuera de muestra.
+
+Y una cosa que quedó demostrada de paso: dentro de un stint, la edad del neumático y las vueltas
+que faltan son **colineales exactas** (su suma es constante; verificado a cero de máquina sobre
+3.187 stints). Fuera de muestra solo se identifica la degradación **neta**. La degradación pura
+que publica este README no es validable dejando carreras afuera, y decirlo es parte del
+resultado.
+
 Informes completos en [`salidas/`](salidas/), trazas de las dos corridas en
 [`docs/corridas/`](docs/corridas/) y el grafo del razonamiento del agente en
 `docs/razonamiento-del-agente.html`.
@@ -146,7 +171,7 @@ está en [`CLAUDE.md`](CLAUDE.md), que Claude Code lee automáticamente al abrir
 
 ### Qué revisa la CI
 
-`uv run pytest`: **114 pruebas en 1,2 s, ninguna toca la red** (un arreglo de pytest revienta
+`uv run pytest`: **147 pruebas en 1 s, ninguna toca la red** (un arreglo de pytest revienta
 cualquier intento de salir a OpenF1, cuyo tope real son 24 peticiones por minuto).
 
 | Suite | Qué protege |
@@ -155,7 +180,8 @@ cualquier intento de salir a OpenF1, cuyo tope real son 24 peticiones por minuto
 | `test_reglas_de_datos.py` | Qué vuelta cuenta como neutralizada, las fechas raras de OpenF1, el TTL por edad de sesión y que el nombre de archivo que propone el modelo no escriba fuera de `salidas/` |
 | `test_contrato_csv.py` | Los CSV versionados contra las listas de columnas del código, y que cada fila cuadre consigo misma |
 | `test_cifras_documentadas.py` | Cada cifra de este README, de `CLAUDE.md` y del plan, recalculada desde los CSV |
-| `test_herramientas.py` | Que ninguna descripción de herramienta —que es prompt— cite una columna que no existe |
+| `test_herramientas.py` | Que ninguna descripción de herramienta —que es prompt— cite una columna que no existe, y que toda herramienta definida esté registrada en el servidor |
+| `test_validacion.py` | Que dejar una carrera afuera la deje afuera de verdad, y que restar sus estadísticos suficientes dé exactamente lo mismo que reajustar el modelo entero |
 
 Más `ruff` con reglas de error y un trabajo que rechaza un `.env` versionado, una llave de API, un
 archivo de más de 10 MB o un puerto de Redis u Ollama publicado en `0.0.0.0`.
@@ -167,16 +193,17 @@ que dicen los datos, no que la metodología sea la adecuada.
 
 Las temporadas **2024, 2025 y 2026** están completas (71 carreras, 79.801 vueltas, 57.894
 limpias) y la caché vive en Redis en RAM, así que la segunda corrida de cualquier carrera no le
-pide nada a OpenF1. La degradación multicarrera, el costo neto de parada y el contexto de
-tráfico ya existen.
+pide nada a OpenF1. La degradación multicarrera, el costo neto de parada, el contexto de
+tráfico y la validación dejando carreras afuera ya existen.
 
 Por orden, lo que falta: una **covariable de evolución de pista** (ritmo del líder vuelta a
 vuelta, o temperatura) para separar el combustible de la pista que se engoma —es lo único que
 cerraría el `NO VALIDADA`—, reemplazar el filtro tosco del 107 % por mediana del stint más
-bandera de tráfico, y **validación dejando carreras afuera**, sin la cual «mi modelo es mejor»
-no es verificable.
+bandera de tráfico, y medir cuánto se degrada la transferencia entre ediciones de un circuito al
+cruzar el **cambio de reglamento de 2026**, que es de dónde sale hoy la única predicción que
+funciona.
 
-En paralelo corre una segunda pista: montar estas mismas 8 herramientas MCP bajo un runtime de
+En paralelo corre una segunda pista: montar estas mismas 9 herramientas MCP bajo un runtime de
 pesos abiertos (BeeAI + Granite 4) y comparar costo y fidelidad contra Claude con el mismo set
 de evaluación. El plan completo, con sus dependencias, está en
 [`docs/plan-de-ejecucion.md`](docs/plan-de-ejecucion.md).
