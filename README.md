@@ -7,7 +7,8 @@ antes de existir:
 1. Una **tabla de vueltas limpias**, con el compuesto y la edad del neumático de cada vuelta y
    el motivo por el que una vuelta queda excluida.
 2. Una **línea base de degradación por compuesto**, en segundos perdidos por vuelta de
-   envejecimiento, **descontado el efecto del combustible**.
+   envejecimiento, **descontado el efecto del combustible** —y una declaración explícita de
+   cuándo esa separación **no** es posible con los datos de una sola carrera.
 
 Es la pieza de datos de un proyecto más grande de pit wall (simulador de estrategia +
 dashboard); la especificación completa está en
@@ -15,18 +16,81 @@ dashboard); la especificación completa está en
 
 ## Resultado medido (2 carreras de 2024)
 
+> Cifras revisadas el **1 de diciembre de 2026**, con un estimador de efectos fijos por
+> piloto. Las de la primera versión están al lado, porque **la diferencia entre las dos es
+> el hallazgo.**
+
 | | Imola (`9515`) | Hungaroring (`9566`) |
 |---|---|---|
 | Vueltas limpias | 1.142 / 1.239 (92,2 %) | 1.204 / 1.356 (88,8 %) |
-| **HARD** | **0,078 s/vuelta** | **0,078 s/vuelta** |
-| MEDIUM | 0,057 s/vuelta | 0,076 s/vuelta |
-| SOFT | no concluyente | no concluyente |
-| Pendiente cruda engañosa | HARD 0,009 | MEDIUM −0,002 |
+| **HARD — degradación pura** | **no estimable** | **0,074** ± 0,004 s/vuelta |
+| HARD — cifra del modelo sin efectos fijos | 0,078 | 0,078 |
+| **HARD — pendiente neta** (lo único comparable) | **0,015** ± 0,002 | **0,028** ± 0,003 |
+| MEDIUM — degradación pura | 0,070 ± 0,005 | 0,061 ± 0,006 |
+| MEDIUM — sin efectos fijos | 0,057 | 0,076 |
+| SOFT | no concluyente (11 vueltas) | pendiente negativa, no interpretable |
+| Efecto del combustible | 0,037 s/vuelta restante | 0,042 s/vuelta restante |
 
-El hallazgo que justifica el trabajo: **sin separar el combustible, los tiempos en bruto dicen
-que el neumático duro no se degrada.** El carro se aligera 0,044-0,064 s por vuelta y eso
-cancela casi exactamente el desgaste. La cifra válida sale de una regresión con la carga de
-combustible como variable propia.
+**El «0,078 s/vuelta replicado en dos circuitos» no existe: eran dos cosas distintas con el
+mismo número.** En Hungaroring la cifra sobrevive (0,074 pura, con un sesgo de composición de
+apenas 0,005): allí 16 de 43 pares piloto-compuesto hicieron dos stints, y esa variación
+*entre* stints es la que permite separar neumático de combustible. En Imola los 19 stints de
+duro son 19 pilotos con un stint cada uno, así que el intercepto por piloto equivale al
+intercepto por stint y la separación es **matemáticamente imposible**. El modelo viejo la
+«resolvió» apoyándose en las diferencias de velocidad entre pilotos: le cargó 0,078 al
+neumático y 0,064 al combustible —casi el doble del efecto físico— cuando lo único medible
+ahí es una pendiente neta de 0,015 s/vuelta.
+
+Comparando lo comparable, las netas, que es lo único que existe en las dos carreras: **el duro
+pierde 0,015 s/vuelta en Imola y 0,028 en Hungaroring, un factor de casi 2 entre circuitos.**
+Eso sí es un hallazgo, y es el contrario del que decía la réplica falsa.
+
+Lo que sigue en pie de la versión anterior: **sin separar el combustible, los tiempos en bruto
+dicen que el neumático duro casi no se degrada.** El carro se aligera unos 0,04 s por vuelta
+restante —consistente en las dos carreras y del orden físico correcto (≈1,7 kg/vuelta ×
+≈0,03 s/kg)— y eso cancela buena parte del desgaste. La diferencia es que ahora la herramienta
+**declara cuándo el combustible no es identificable** en vez de devolver un número de todos
+modos.
+
+### Con la temporada entera: la cifra existe, pero el método no se valida
+
+`degradacion_multicarrera` junta las 22 carreras utilizables de 2024 con un intercepto por cada
+(carrera, piloto) y **errores agrupados por stint**, estima el coeficiente por vuelta restante
+una sola vez con todo el calendario y se lo impone a cada circuito. Eso le devuelve una cifra a
+Imola (**duro 0,069 s/vuelta, IC [0,056, 0,081]**), pero la propia prueba de validación de la
+herramienta —comparar la cifra impuesta contra la local donde las dos existen— sale
+**`NO VALIDADA`**: solo 4 de 11 carreras coinciden dentro de su intervalo en el duro, y 6 de 12
+en el medio.
+
+La razón no es de código: **el coeficiente por vuelta restante no es solo combustible.** Las
+vueltas restantes bajan mientras la pista se engoma, así que mezcla el carro que se aligera con
+la pista que mejora. El aligeramiento es parejo entre circuitos; la evolución de pista no, y por
+eso Montreal, Jeddah y Lusail dan pendientes negativas. Otros dos resultados del mismo cálculo:
+sin efectos fijos el duro sale en **−0,189 s/vuelta** (un sesgo de composición de −0,236: cinco
+veces el efecto medido), y la dispersión real entre circuitos —tau 0,038 contra un promedio de
+0,047, I² de 97,7 %— dice que **«la degradación del duro» no es un número solo**.
+
+### Lo que cuesta parar en boxes: 22,85 s, y tres hallazgos que contradicen al folclore
+
+`costo_neto_de_parada` mide los segundos que pierde quien para **contra su propio ritmo en el
+mismo stint**, no el tiempo en el carril de boxes. Sobre las tres temporadas: **2.586 paradas,
+1.828 medibles (70,7 %), 1.497 en carrera normal, 22,85 s de mediana** y un rango por circuito de
+**19,1 s en Spa a 28,2 s en Imola**.
+
+- **La vuelta de calentamiento no cuesta nada medible**: −0,11 s de mediana sobre 1.497 paradas.
+  Todo el costo está en la vuelta de salida (+19,14 s), que es carril de boxes, no goma fría.
+- **Parar bajo safety car no es gratis**: 21,96 s contra 22,85 s, menos de 1 s de diferencia. La
+  ventaja real está en las *posiciones*, y eso la herramienta no lo mide.
+- **El tráfico no mostró pérdida aerodinámica.** Salir a menos de 1,5 s del carro de adelante
+  baja la ganancia por vuelta de 1,29 a 1,20 s, pero **al apretar el umbral a 0,5 s el efecto
+  desaparece** (1,27 contra 1,27). Si el mecanismo fuera aerodinámico, a 0,5 s tendría que ser
+  peor. Parece composición, no aerodinámica, y queda declarado como tal.
+
+Y una advertencia de método: **`race_control` no sirve para detectar neutralizaciones.** En las 71
+carreras marcó 873 vueltas y el campo se frenó de verdad en 254, porque marca amarillas locales
+igual que safety cars. La herramienta decide por el reloj del campo y, cuando no hay al menos 5
+carros con tiempo de vuelta normal, **se niega a medir** en vez de inventarse una referencia: en
+Silverstone 2024 eso descarta 31 de 45 paradas.
 
 Informes completos en [`salidas/`](salidas/), trazas de las dos corridas en
 [`docs/corridas/`](docs/corridas/) y el grafo del razonamiento del agente en
@@ -36,6 +100,7 @@ Informes completos en [`salidas/`](salidas/), trazas de las dos corridas en
 
 ```bash
 uv sync
+docker compose -f scripts/docker-compose.redis.yml up -d   # caché en RAM (opcional)
 uv run agente.py mision_degradacion.md      # corrida completa del agente
 ```
 
@@ -45,10 +110,12 @@ Para facturar contra una API key, copia `.env.example` a `.env` y pon `ANTHROPIC
 Para probar las herramientas sin gastar tokens de modelo:
 
 ```bash
-uv run datos_f1.py                                        # lista las 5 herramientas
+uv run datos_f1.py                                        # lista las 8 herramientas
 uv run datos_f1.py ver tabla_vueltas                      # esquema de una herramienta
 uv run datos_f1.py buscar_sesiones year=2024 circuito=Monza tipo=Race
 uv run datos_f1.py tabla_vueltas session_key=9515
+uv run datos_f1.py construir_temporada year=2024          # temporada completa (~5 min la 1ª vez)
+uv run cache.py estado                                    # qué hay en la caché y si toca disco
 ```
 
 Para analizar otra carrera **solo se cambia la línea `CARRERA:`** de `mision_degradacion.md`.
@@ -57,13 +124,15 @@ Para analizar otra carrera **solo se cambia la línea `CARRERA:`** de `mision_de
 
 | Archivo | Qué contiene |
 |---|---|
-| `datos_f1.py` | Servidor MCP en proceso: 5 herramientas. **Cómo** se consultan los datos y se calcula. |
+| `datos_f1.py` | Servidor MCP en proceso: 8 herramientas. **Cómo** se consultan los datos y se calcula. |
 | `agente.py` | System prompt y bucle del agente. **Cómo** trabaja un analista. |
 | `mision_degradacion.md` | **Qué** se investiga en este caso. |
 | `comun.py` | Utilidades: respuesta MCP, errores, nombres de archivo, modo prueba. |
+| `cache.py` | Caché de OpenF1 en **Redis, solo en RAM**, con respaldo en memoria si Redis no está. |
 
-Las 5 herramientas: `buscar_sesiones`, `consultar_openf1`, `exportar_openf1_csv`,
-`tabla_vueltas`, `degradacion_por_compuesto`.
+Las 8 herramientas: `buscar_sesiones`, `consultar_openf1`, `exportar_openf1_csv`,
+`tabla_vueltas`, `construir_temporada`, `degradacion_por_compuesto`,
+`degradacion_multicarrera`, `costo_neto_de_parada`.
 
 El agente corre **sin Bash y sin ejecutar código**: solo `Read`, `Write`, `Edit` y las
 herramientas MCP. Por eso todo el cálculo (unir 5 endpoints, 7 reglas de exclusión, mínimos
@@ -75,9 +144,21 @@ está en [`CLAUDE.md`](CLAUDE.md), que Claude Code lee automáticamente al abrir
 
 ## Qué falta
 
-Por orden: temporada completa con caché en disco, degradación multicarrera con efectos fijos
-(lo único que rompe de verdad la colinealidad combustible/neumático), costo neto de parada,
-contexto de tráfico y validación dejando carreras afuera. Detalle en `CLAUDE.md`.
+Las temporadas **2024, 2025 y 2026** están completas (71 carreras, 79.801 vueltas, 57.894
+limpias) y la caché vive en Redis en RAM, así que la segunda corrida de cualquier carrera no le
+pide nada a OpenF1. La degradación multicarrera, el costo neto de parada y el contexto de
+tráfico ya existen.
+
+Por orden, lo que falta: una **covariable de evolución de pista** (ritmo del líder vuelta a
+vuelta, o temperatura) para separar el combustible de la pista que se engoma —es lo único que
+cerraría el `NO VALIDADA`—, reemplazar el filtro tosco del 107 % por mediana del stint más
+bandera de tráfico, y **validación dejando carreras afuera**, sin la cual «mi modelo es mejor»
+no es verificable.
+
+En paralelo corre una segunda pista: montar estas mismas 8 herramientas MCP bajo un runtime de
+pesos abiertos (BeeAI + Granite 4) y comparar costo y fidelidad contra Claude con el mismo set
+de evaluación. El plan completo, con sus dependencias, está en
+[`docs/plan-de-ejecucion.md`](docs/plan-de-ejecucion.md).
 
 ## Licencia y datos
 
