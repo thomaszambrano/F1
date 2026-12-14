@@ -151,7 +151,9 @@ def leer_mision_md(ruta: Path) -> tuple[str, str]:
         print(f"No encuentro el archivo {ruta}. Copia mision_degradacion.md y llénala con tu caso.")
         sys.exit(1)
     texto = ruta.read_text(encoding="utf-8").strip()
-    titulo = next((l.lstrip("# ").strip() for l in texto.splitlines() if l.startswith("# ")), ruta.stem)
+    titulo = next(
+        (linea.lstrip("# ").strip() for linea in texto.splitlines() if linea.startswith("# ")), ruta.stem
+    )
     return titulo, texto
 
 

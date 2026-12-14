@@ -1,0 +1,104 @@
+# Integración continua del muro de boxes.
+#
+# Qué filtra, en orden de lo que más duele cuando se rompe:
+#   1. cifras     — que los números que afirman CLAUDE.md, el README y el plan sigan saliendo
+#                   de los CSV versionados. Es el filtro que más falta hacía: revisando la PR
+#                   de la etapa 7 había tres cifras mal en los documentos.
+#   2. pruebas    — la aritmética escrita a mano (mínimos cuadrados, efectos fijos, error
+#                   agrupado) y las reglas de exclusión, con datos sintéticos de respuesta
+#                   conocida.
+#   3. contrato   — que los CSV de salidas/ tengan las columnas que declara el código y que cada
+#                   fila cuadre consigo misma.
+#   4. calidad    — ruff con reglas de error, no de estilo.
+#   5. secretos   — que no entre un .env, una llave ni un archivo gigante.
+#
+# Ninguna prueba toca OpenF1: el arreglo `sin_red` de tests/conftest.py revienta cualquier
+# intento de salir a la red, para no gastarle la cuota de 24 peticiones por minuto al proyecto.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  calidad:
+    name: Calidad del código
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Reglas de error (ruff)
+        run: uv run ruff check --output-format=github .
+      - name: Todo compila
+        run: uv run python -m compileall -q *.py scripts/*.py tests/*.py
+
+  pruebas:
+    name: Pruebas (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Instalar dependencias
+        run: uv sync --group dev --python ${{ matrix.python }}
+      - name: Suite completa
+        run: uv run --python ${{ matrix.python }} pytest -v
+      - name: Que nadie haya tocado los CSV versionados
+        run: |
+          if ! git diff --quiet -- salidas/; then
+            echo "::error::una prueba modificó salidas/. Las pruebas leen esos CSV, no los escriben."
+            git --no-pager diff --stat -- salidas/
+            exit 1
+          fi
+
+  secretos:
+    name: Nada que no deba estar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: El .env no se versiona
+        run: |
+          if git ls-files --error-unmatch .env 2>/dev/null; then
+            echo "::error::.env está en el repositorio. Sácalo del índice y rota las credenciales."
+            exit 1
+          fi
+      - name: Sin llaves de API en el código
+        run: |
+          patron='sk-ant-[A-Za-z0-9_-]\{10,\}\|AKIA[0-9A-Z]\{16\}\|-----BEGIN [A-Z ]*PRIVATE KEY-----'
+          if git grep -nI "$patron" -- . ':!*.lock' ':!.github/workflows/ci.yml'; then
+            echo "::error::parece haber una credencial en el código."
+            exit 1
+          fi
+      - name: Sin archivos gigantes
+        run: |
+          grandes=$(git ls-files -z | xargs -0 du -k 2>/dev/null | awk '$1 > 10240 {print $1" KB  "$2}')
+          if [ -n "$grandes" ]; then
+            echo "::error::archivos de más de 10 MB en el repositorio:"
+            echo "$grandes"
+            exit 1
+          fi
+      - name: Redis y Ollama solo en 127.0.0.1
+        run: |
+          # El puerto 11434 de Ollama no tiene autenticación y el Redis guarda la caché sin clave:
+          # publicarlos es el error de seguridad que este proyecto ya decidió no cometer.
+          if git grep -nE '^\s*-\s*"?(0\.0\.0\.0|\[::\]):(6379|11434)' -- scripts/ ; then
+            echo "::error::un puerto de servicio quedó publicado en todas las interfaces."
+            exit 1
+          fi
