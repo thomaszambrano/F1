@@ -8,6 +8,7 @@ columnas, en algún esquema o en el vocabulario declarado de OpenF1.
 
 from __future__ import annotations
 
+import inspect
 import re
 
 import pytest
@@ -23,16 +24,23 @@ from datos_f1 import (
     crear_servidor_f1,
 )
 
-HERRAMIENTAS = [
-    datos_f1.buscar_sesiones,
-    datos_f1.consultar_openf1,
-    datos_f1.exportar_openf1_csv,
-    datos_f1.tabla_vueltas,
-    datos_f1.construir_temporada,
-    datos_f1.degradacion_por_compuesto,
-    datos_f1.degradacion_multicarrera,
-    datos_f1.costo_neto_de_parada,
-]
+
+def _herramientas_del_modulo() -> list:
+    """Toda herramienta definida en datos_f1, sacada del módulo y no de una lista a mano.
+
+    Escribirla a mano era el agujero: la prueba de registro comparaba esa lista consigo misma,
+    así que una herramienta nueva sin registrar pasaba igual. Sacándola del módulo, agregar una
+    herramienta obliga a registrarla y a que cumpla todo lo que se comprueba más abajo.
+    """
+    vistos = {}
+    for nombre in dir(datos_f1):
+        objeto = getattr(datos_f1, nombre)
+        if all(hasattr(objeto, campo) for campo in ("name", "description", "input_schema", "handler")):
+            vistos[objeto.name] = objeto
+    return [vistos[n] for n in sorted(vistos)]
+
+
+HERRAMIENTAS = _herramientas_del_modulo()
 
 TODAS_LAS_COLUMNAS = set(
     COLUMNAS_VUELTAS + COLUMNAS_TEMPORADA + COLUMNAS_INDICE_TEMPORADA
@@ -51,7 +59,12 @@ VOCABULARIO = {
     "gap_to_leader", "race_control", "air_temperature", "track_temperature", "segments_sector_1",
     # parámetros de las herramientas
     "umbral_ritmo", "umbral_neutralizacion", "marcar_trafico", "nombre_archivo", "session_keys",
-    "min_vueltas", "solo_compuesto", "incluir_crudo", "max_filas",
+    "min_vueltas", "solo_compuesto", "incluir_crudo", "max_filas", "min_vueltas_carrera",
+    "detalle_por_carrera", "max_carreras",
+    # claves y modelos de la validación (etapa 8)
+    "sin_degradacion", "circuito_encogido", "nivel_carrera", "nivel_stint", "nivel_vuelta",
+    "piso_de_ruido_seg_por_vuelta", "error_mediano_de_la_pendiente_seg_por_vuelta",
+    "ganador_en_la_carrera", "p_signo", "years_de_referencia",
     # claves de los resúmenes
     "mediana_seg", "promedio_seg", "p25_seg", "p75_seg", "minimo_seg", "maximo_seg",
     "mediana_lane_duration_seg", "en_carrera_normal", "bajo_neutralizacion_real",
@@ -74,11 +87,17 @@ CANDIDATO = re.compile(r"`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`")
 # Registro
 # --------------------------------------------------------------------------- #
 
-def test_el_servidor_registra_las_ocho_herramientas() -> None:
+def test_el_servidor_registra_todas_las_herramientas_del_modulo() -> None:
     """Si se agrega una herramienta y se olvida registrarla, el agente no la ve nunca."""
     servidor = crear_servidor_f1()
     assert servidor["name"] == "f1"
-    assert len(HERRAMIENTAS) == 8
+    assert len(HERRAMIENTAS) >= 9, "se esperaban al menos las 9 herramientas de las etapas 0 a 8"
+    registro = inspect.getsource(crear_servidor_f1)
+    sin_registrar = [h.name for h in HERRAMIENTAS if f"{h.name}," not in registro]
+    assert not sin_registrar, (
+        f"definidas con @tool pero ausentes de crear_servidor_f1: {sin_registrar}. "
+        "El agente solo ve las que estén en esa lista."
+    )
 
 
 @pytest.mark.parametrize("herramienta", HERRAMIENTAS, ids=lambda h: h.name)

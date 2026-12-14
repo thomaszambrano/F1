@@ -18,6 +18,8 @@ import statistics as est
 import pytest
 from conftest import RAIZ, leer_csv, numero
 
+from datos_f1 import _prueba_de_signo
+
 PARADAS = "f1_paradas_2024_2026.csv"
 CLAUDE = (RAIZ / "CLAUDE.md").read_text(encoding="utf-8")
 LEEME = (RAIZ / "README.md").read_text(encoding="utf-8")
@@ -207,3 +209,106 @@ def test_el_readme_declara_bien_el_total_de_las_tres_temporadas() -> None:
     assert (total, limpias) == (79801, 57894)
     _citado("79.801", "README.md")
     _citado("57.894", "README.md")
+
+
+# --------------------------------------------------------------------------- #
+# Etapa 8: la validación dejando carreras afuera
+# --------------------------------------------------------------------------- #
+
+VALIDACION = "f1_validacion_2024_2025_2026.csv"
+
+
+def _validacion(compuesto: str | None = None) -> list[dict[str, str]]:
+    _, filas = leer_csv(VALIDACION)
+    return [f for f in filas if compuesto is None or f["compound"] == compuesto]
+
+
+def test_el_alcance_de_la_validacion_es_el_declarado() -> None:
+    filas = _validacion()
+    assert len(filas) == 161
+    assert len({f["session_key"] for f in filas}) == 66
+    assert len({f["circuito"] for f in filas}) == 26
+    assert sum(int(f["vueltas_evaluadas"]) for f in filas) == 56551
+    assert sum(int(f["stints_evaluados"]) for f in filas) == 2961
+    _citado("66 carreras", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+    _citado("26 circuitos", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("56.551 vueltas", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("2.961 stints", "plan-de-ejecucion.md")
+    _citado("161 filas", "plan-de-ejecucion.md")
+
+
+@pytest.mark.parametrize(
+    ("compuesto", "carreras", "nada", "calendario", "circuito", "encogido", "piso"),
+    [
+        ("SOFT", 39, "0,0334", "0,0358", "0,0151", "0,0193", "0,0077"),
+        ("MEDIUM", 64, "0,0246", "0,0249", "0,0238", "0,0242", "0,0044"),
+        ("HARD", 58, "0,0239", "0,0245", "0,0207", "0,0208", "0,0033"),
+    ],
+)
+def test_la_tabla_de_errores_por_compuesto_sale_del_csv(
+    compuesto: str, carreras: int, nada: str, calendario: str, circuito: str, encogido: str, piso: str
+) -> None:
+    """La tabla que publican los tres documentos, recalculada fila por fila."""
+    filas = _validacion(compuesto)
+    assert len(filas) == carreras
+    esperado = {
+        "error_carrera_sin_degradacion": nada,
+        "error_carrera_calendario": calendario,
+        "error_carrera_circuito": circuito,
+        "error_carrera_encogido": encogido,
+        "error_pendiente_observada": piso,
+    }
+    for columna, texto in esperado.items():
+        mediana = _mediana(filas, columna)
+        assert f"{mediana:.4f}".replace(".", ",") == texto, f"{compuesto}/{columna}: {mediana:.4f}"
+        _citado(texto, "CLAUDE.md", "plan-de-ejecucion.md")
+
+
+def test_el_promedio_del_calendario_no_le_gana_a_no_degradarse() -> None:
+    """El hallazgo de la etapa 8: si esto dejara de ser cierto, hay que reescribir los tres documentos."""
+    victorias = {}
+    for compuesto in ("SOFT", "MEDIUM", "HARD"):
+        filas = _validacion(compuesto)
+        victorias[compuesto] = (
+            sum(1 for f in filas
+                if numero(f, "error_carrera_calendario") < numero(f, "error_carrera_sin_degradacion")),
+            len(filas),
+        )
+    assert victorias["MEDIUM"] == (8, 64)
+    assert victorias["HARD"] == (30, 58)
+    assert victorias["SOFT"] == (15, 39)
+    # El reclamo no es que el calendario pierda siempre, sino que no le gana: en HARD gana 30
+    # de 58, medio punto por encima del azar. Lo que se exige es que la prueba de signo pareada
+    # no lo respalde en ningún compuesto.
+    for compuesto, (gana, total) in victorias.items():
+        p_valor = _prueba_de_signo(gana, total)
+        assert p_valor > 0.05, (
+            f"{compuesto}: el calendario empezó a ganarle a no degradarse (p = {p_valor}). "
+            "La conclusión de la etapa 8 cambió y hay que reescribir los tres documentos."
+        )
+    _citado("8 de 64", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+    _citado("30 de 58", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("15 de 39", "plan-de-ejecucion.md")
+
+
+def test_el_circuito_le_gana_al_calendario_en_hard() -> None:
+    filas = [f for f in _validacion("HARD") if f["pendiente_circuito"]]
+    gana = sum(1 for f in filas
+               if numero(f, "error_carrera_circuito") < numero(f, "error_carrera_calendario"))
+    assert (gana, len(filas)) == (36, 55)
+    _citado("36 de 55", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+
+
+def test_sin_degradacion_gana_cincuenta_y_una_filas() -> None:
+    filas = _validacion()
+    assert sum(1 for f in filas if f["ganador_en_la_carrera"] == "sin_degradacion") == 51
+    assert sum(1 for f in filas if not f["pendiente_circuito"]) == 14
+    _citado("`sin_degradacion` gana 51", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("14 de 161 filas", "plan-de-ejecucion.md")
+
+
+def test_el_peso_que_se_le_da_al_circuito_es_el_declarado() -> None:
+    """0,94 a 0,99: si la dispersión entre circuitos bajara, el encogimiento cambiaría de sentido."""
+    pesos = {c: _mediana(_validacion(c), "peso_al_circuito") for c in ("SOFT", "MEDIUM", "HARD")}
+    assert min(pesos.values()) >= 0.94 and max(pesos.values()) <= 0.995
+    _citado("0,94 a 0,99", "CLAUDE.md", "plan-de-ejecucion.md")
