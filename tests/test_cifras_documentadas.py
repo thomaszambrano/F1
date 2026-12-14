@@ -186,7 +186,7 @@ def test_la_amortizacion_mediana_es_del_total_y_no_de_un_subgrupo() -> None:
 
 @pytest.mark.parametrize(
     ("ano", "vueltas", "limpias", "porcentaje", "carreras"),
-    [(2024, 26629, 19438, "73,0 %", 24), (2025, 26265, 19592, "74,6 %", 24), (2026, 26907, 18864, "70,1 %", 23)],
+    [(2024, 26629, 18293, "68,7 %", 24), (2025, 26265, 18520, "70,5 %", 24), (2026, 26907, 17309, "64,3 %", 23)],
 )
 def test_las_vueltas_de_cada_temporada_son_las_declaradas(
     ano: int, vueltas: int, limpias: int, porcentaje: str, carreras: int
@@ -206,9 +206,9 @@ def test_el_readme_declara_bien_el_total_de_las_tres_temporadas() -> None:
         _, filas = leer_csv(f"f1_temporada_{ano}_Race_vueltas.csv")
         total += len(filas)
         limpias += sum(1 for f in filas if f["limpia"].strip().lower() == "true")
-    assert (total, limpias) == (79801, 57894)
+    assert (total, limpias) == (79801, 54122)
     _citado("79.801", "README.md")
-    _citado("57.894", "README.md")
+    _citado("54.122", "README.md")
 
 
 # --------------------------------------------------------------------------- #
@@ -225,24 +225,25 @@ def _validacion(compuesto: str | None = None) -> list[dict[str, str]]:
 
 def test_el_alcance_de_la_validacion_es_el_declarado() -> None:
     filas = _validacion()
-    assert len(filas) == 161
-    assert len({f["session_key"] for f in filas}) == 66
+    assert len(filas) == 165
+    assert len({f["session_key"] for f in filas}) == 68
     assert len({f["circuito"] for f in filas}) == 26
-    assert sum(int(f["vueltas_evaluadas"]) for f in filas) == 56551
-    assert sum(int(f["stints_evaluados"]) for f in filas) == 2961
-    _citado("66 carreras", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+    assert sum(int(f["vueltas_evaluadas"]) for f in filas) == 53473
+    assert sum(int(f["stints_evaluados"]) for f in filas) == 3130
+    _citado("68 carreras", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
     _citado("26 circuitos", "CLAUDE.md", "plan-de-ejecucion.md")
-    _citado("56.551 vueltas", "CLAUDE.md", "plan-de-ejecucion.md")
-    _citado("2.961 stints", "plan-de-ejecucion.md")
-    _citado("161 filas", "plan-de-ejecucion.md")
+    _citado("53.473 vueltas", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("3.130 stints", "plan-de-ejecucion.md")
+    _citado("165 filas", "plan-de-ejecucion.md")
 
 
 @pytest.mark.parametrize(
     ("compuesto", "carreras", "nada", "calendario", "circuito", "encogido", "piso"),
     [
-        ("SOFT", 39, "0,0334", "0,0358", "0,0151", "0,0193", "0,0077"),
-        ("MEDIUM", 64, "0,0246", "0,0249", "0,0238", "0,0242", "0,0044"),
-        ("HARD", 58, "0,0239", "0,0245", "0,0207", "0,0208", "0,0033"),
+        ("SOFT", 37, "0,0186", "0,0173", "0,0124", "0,0128", "0,0059"),
+        ("MEDIUM", 64, "0,0180", "0,0194", "0,0193", "0,0193", "0,0032"),
+        ("HARD", 58, "0,0183", "0,0186", "0,0191", "0,0171", "0,0022"),
+        ("INTERMEDIATE", 6, "0,1096", "0,0859", "0,0894", "0,0859", "0,0107"),
     ],
 )
 def test_la_tabla_de_errores_por_compuesto_sale_del_csv(
@@ -274,10 +275,10 @@ def test_el_promedio_del_calendario_no_le_gana_a_no_degradarse() -> None:
                 if numero(f, "error_carrera_calendario") < numero(f, "error_carrera_sin_degradacion")),
             len(filas),
         )
-    assert victorias["MEDIUM"] == (8, 64)
-    assert victorias["HARD"] == (30, 58)
-    assert victorias["SOFT"] == (15, 39)
-    # El reclamo no es que el calendario pierda siempre, sino que no le gana: en HARD gana 30
+    assert victorias["MEDIUM"] == (30, 64)
+    assert victorias["HARD"] == (31, 58)
+    assert victorias["SOFT"] == (14, 37)
+    # El reclamo no es que el calendario pierda siempre, sino que no le gana: en HARD gana 31
     # de 58, medio punto por encima del azar. Lo que se exige es que la prueba de signo pareada
     # no lo respalde en ningún compuesto.
     for compuesto, (gana, total) in victorias.items():
@@ -286,29 +287,115 @@ def test_el_promedio_del_calendario_no_le_gana_a_no_degradarse() -> None:
             f"{compuesto}: el calendario empezó a ganarle a no degradarse (p = {p_valor}). "
             "La conclusión de la etapa 8 cambió y hay que reescribir los tres documentos."
         )
-    _citado("8 de 64", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
-    _citado("30 de 58", "CLAUDE.md", "plan-de-ejecucion.md")
-    _citado("15 de 39", "plan-de-ejecucion.md")
+    _citado("30 de 64", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+    _citado("31 de 58", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("14 de 37", "plan-de-ejecucion.md")
 
 
-def test_el_circuito_le_gana_al_calendario_en_hard() -> None:
-    filas = [f for f in _validacion("HARD") if f["pendiente_circuito"]]
-    gana = sum(1 for f in filas
-               if numero(f, "error_carrera_circuito") < numero(f, "error_carrera_calendario"))
-    assert (gana, len(filas)) == (36, 55)
-    _citado("36 de 55", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
+def test_el_circuito_ya_no_le_gana_al_calendario_en_ningun_compuesto() -> None:
+    """Esto lo cambió la etapa 8b, y es el dato más caro del proyecto hasta ahora.
+
+    Con el filtro del 107 % el circuito le ganaba al calendario en HARD 36 de 55 veces, con
+    p = 0,030: era el único hallazgo significativo de la etapa 8. Midiendo las vueltas mejor,
+    la ventaja se deshizo —32 de 55, p = 0,281—. No es que el filtro nuevo esconda la señal:
+    el piso de ruido bajó de 0,0033 a 0,0022 s/vuelta, o sea que cada carrera quedó MEJOR
+    medida, y con mejor medición resultó que la ventaja no estaba.
+    """
+    esperado = {"SOFT": (16, 30), "MEDIUM": (34, 60), "HARD": (32, 55)}
+    for compuesto, cuenta in esperado.items():
+        filas = [f for f in _validacion(compuesto) if f["pendiente_circuito"]]
+        gana = sum(1 for f in filas
+                   if numero(f, "error_carrera_circuito") < numero(f, "error_carrera_calendario"))
+        assert (gana, len(filas)) == cuenta
+        p_valor = _prueba_de_signo(gana, len(filas))
+        assert p_valor > 0.05, (
+            f"{compuesto}: el circuito volvió a ganarle al calendario (p = {p_valor}). "
+            "Si eso pasa, la conclusión de la etapa 8b cambió y hay que reescribir los documentos."
+        )
+    _citado("32 de 55", "CLAUDE.md", "README.md", "plan-de-ejecucion.md")
 
 
-def test_sin_degradacion_gana_cincuenta_y_una_filas() -> None:
+def test_el_reparto_de_victorias_por_fila_es_el_declarado() -> None:
     filas = _validacion()
-    assert sum(1 for f in filas if f["ganador_en_la_carrera"] == "sin_degradacion") == 51
-    assert sum(1 for f in filas if not f["pendiente_circuito"]) == 14
-    _citado("`sin_degradacion` gana 51", "CLAUDE.md", "plan-de-ejecucion.md")
-    _citado("14 de 161 filas", "plan-de-ejecucion.md")
+    victorias = {m: sum(1 for f in filas if f["ganador_en_la_carrera"] == m)
+                 for m in ("sin_degradacion", "calendario", "circuito", "circuito_encogido")}
+    assert victorias == {"sin_degradacion": 44, "calendario": 45, "circuito": 52,
+                         "circuito_encogido": 24}
+    assert sum(1 for f in filas if not f["pendiente_circuito"]) == 16
+    _citado("`sin_degradacion` gana 44", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("16 de 165 filas", "plan-de-ejecucion.md")
 
 
 def test_el_peso_que_se_le_da_al_circuito_es_el_declarado() -> None:
-    """0,94 a 0,99: si la dispersión entre circuitos bajara, el encogimiento cambiaría de sentido."""
+    """0,90 a 0,99: si la dispersión entre circuitos bajara, el encogimiento cambiaría de sentido."""
     pesos = {c: _mediana(_validacion(c), "peso_al_circuito") for c in ("SOFT", "MEDIUM", "HARD")}
-    assert min(pesos.values()) >= 0.94 and max(pesos.values()) <= 0.995
-    _citado("0,94 a 0,99", "CLAUDE.md", "plan-de-ejecucion.md")
+    assert min(pesos.values()) >= 0.90 and max(pesos.values()) <= 0.995
+    _citado("0,90 a 0,99", "CLAUDE.md", "plan-de-ejecucion.md")
+
+
+# --------------------------------------------------------------------------- #
+# Etapa 8b: el filtro de ritmo
+# --------------------------------------------------------------------------- #
+
+def test_el_filtro_nuevo_deja_de_acuerdo_a_las_dos_mitades_de_la_carrera() -> None:
+    """La evidencia de la etapa 8b, recalculada entera: 1,3 s de cómputo bien gastados.
+
+    No alcanza con citar el resultado en un documento: la afirmación «este filtro mide mejor»
+    es la que justifica haber rehecho los tres CSV de temporada y haber cambiado la conclusión
+    de la etapa 8. Si algún día deja de ser cierta, esta prueba lo dice antes que nadie.
+    """
+    from scripts.comparar_filtros import EXCESO_DE_RITMO as exceso
+    from scripts.comparar_filtros import (
+        UMBRAL_VIEJO,
+        aplicar,
+        cargar,
+        desacuerdos,
+    )
+
+    esperado = {
+        # compuesto -> (gana, total) con las tres temporadas y 20 particiones
+        "SOFT": (26, 38),
+        "MEDIUM": (49, 64),
+        "HARD": (44, 53),
+    }
+    carreras = cargar([2024, 2025, 2026])
+    assert len(carreras) == 71
+    for filas in carreras.values():
+        aplicar(filas, "viejo", UMBRAL_VIEJO)
+    viejos = desacuerdos(carreras, 20)
+    # Reconstruir la regla vieja desde el CSV tiene que devolver las 57.894 vueltas limpias que
+    # el archivo traía antes de la etapa 8b: si no, la comparación sería contra otra cosa.
+    assert sum(1 for v in carreras.values() for f in v if f["limpia"]) == 57894
+    for filas in carreras.values():
+        aplicar(filas, "nuevo", exceso)
+    nuevos = desacuerdos(carreras, 20)
+    assert sum(1 for v in carreras.values() for f in v if f["limpia"]) == 54122
+
+    for compuesto, (gana_esperado, total_esperado) in esperado.items():
+        comunes = [k for k in nuevos if k[1] == compuesto and k in viejos]
+        gana = sum(1 for k in comunes if nuevos[k] < viejos[k])
+        assert (gana, len(comunes)) == (gana_esperado, total_esperado), compuesto
+        p_valor = _prueba_de_signo(gana, len(comunes))
+        assert p_valor < 0.05, (
+            f"{compuesto}: el filtro nuevo dejó de mejorar el acuerdo entre mitades "
+            f"(p = {p_valor}). Sin eso, el cambio de la etapa 8b no se sostiene."
+        )
+    _citado("49 de 64", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("44 de 53", "CLAUDE.md", "plan-de-ejecucion.md")
+    _citado("15 de 16", "CLAUDE.md", "plan-de-ejecucion.md")
+
+
+def test_las_vueltas_que_el_filtro_nuevo_corta_y_rescata_son_las_declaradas() -> None:
+    """Cuántas vueltas cambiaron de bando, que es el costo y el beneficio del cambio."""
+    total = limpias = 0
+    for ano in (2024, 2025, 2026):
+        _, filas = leer_csv(f"f1_temporada_{ano}_Race_vueltas.csv")
+        total += len(filas)
+        limpias += sum(1 for f in filas if f["limpia"].strip().lower() == "true")
+        assert "ritmo_atipico" not in {f["motivo_exclusion"] for f in filas}
+    assert (total, limpias) == (79801, 54122)
+    # El filtro nuevo es MÁS estricto en total, no menos: la queja del plan era que el viejo
+    # borraba vueltas buenas, y es cierto, pero también dejaba pasar vueltas malas en mitad
+    # del stint. Decir solo la mitad de eso sería vender el cambio.
+    assert limpias < 57894
+    _citado("67,8 %", "CLAUDE.md", "plan-de-ejecucion.md")
