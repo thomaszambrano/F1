@@ -307,7 +307,7 @@ Sobre las tres temporadas: **2.586 paradas, 1.828 medibles (70,7 %), 1.497 en ca
 | Vuelta de entrada | +3,98 s (p25 2,72 · p75 5,29) |
 | Vuelta de salida | +19,14 s (p25 16,97 · p75 21,21) |
 | Vuelta de calentamiento | **−0,11 s** (p25 −0,50 · p75 +0,33) |
-| Amortización mediana | 15,6 vueltas |
+| Amortización mediana | 16,0 vueltas (15,6 a pista libre · 17,4 en tráfico) |
 | Paradas bajo neutralización | 331, mediana 21,96 s |
 
 Cuatro cosas para repetir en cualquier informe:
@@ -316,7 +316,7 @@ Cuatro cosas para repetir en cualquier informe:
    entero está en la vuelta de salida, que es carril de boxes, no goma fría. Si alguien pide
    "cuánto cuesta calentar el neumático", la respuesta medida es: nada que se vea en el reloj.
 2. **`lane_duration` acierta en promedio y falla por circuito.** Mediana de la diferencia parada
-   a parada: solo −0,12 s. Pero por circuito va de **−8,21 s en Silverstone** a **+3,22 s en
+   a parada: solo −0,13 s. Pero por circuito va de **−8,21 s en Silverstone** a **+3,22 s en
    Melbourne**. Para decidir un undercut de 2 s, usar `lane_duration` no sirve.
 3. **Parar bajo safety car no es gratis: 21,96 s contra 22,85 s.** Menos de 1 s. Y ojo con el
    salto de interpretación: esto está medido en **segundos perdidos contra quien no paró**, no en
