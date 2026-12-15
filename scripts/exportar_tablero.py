@@ -91,6 +91,13 @@ def temporadas() -> dict[str, Any]:
         vueltas = _leer(f"f1_temporada_{year}_Race_vueltas.csv")
         indice = _leer(f"f1_temporada_{year}_Race_carreras.csv")
         motivos = Counter(v["motivo_exclusion"] or "limpia" for v in vueltas)
+        # Las vueltas bajo safety car o bandera, contadas por carrera. La columna 'nota' del CSV
+        # índice trae algo parecido en texto, pero se escribió cuando se bajaron los datos y el
+        # filtro de ritmo cambió después: publicarla sería publicar una cifra vieja. Esta se
+        # recuenta desde las vueltas, que es lo que el tablero ya promete.
+        neutralizadas = Counter(
+            v["session_key"] for v in vueltas if v["motivo_exclusion"] == "neutralizada_sc_o_bandera"
+        )
         motivos_totales.update(motivos)
         carreras_totales += len(indice)
         por_year.append({
@@ -109,6 +116,7 @@ def temporadas() -> dict[str, Any]:
                 "porcentaje": float(fila["porcentaje_limpias"]),
                 "lluvia": fila["lluvia"].strip().lower() in ("true", "1", "si", "sí"),
                 "paradas": int(fila["paradas"]) if fila["paradas"] else 0,
+                "neutralizadas": neutralizadas[fila["session_key"]],
             } for fila in indice],
         })
     vueltas_totales = sum(y["vueltas"] for y in por_year)
@@ -125,7 +133,7 @@ def temporadas() -> dict[str, Any]:
 
 
 # --------------------------------------------------------------------------- #
-# Degradación neta, con un intercepto por (carrera, piloto)
+# Degradación neta, con un intercepto por stint
 # --------------------------------------------------------------------------- #
 
 def _pendiente(filas: list[dict[str, Any]]) -> dict[str, Any] | None:
@@ -299,15 +307,19 @@ def validacion() -> dict[str, Any]:
         "stints": sum(int(f["stints_evaluados"]) for f in filas),
         "sin_otra_edicion": sum(1 for f in filas if not (f.get("pendiente_circuito") or "").strip()),
         "ganadores": dict(ganadores.most_common()),
+        # Ojo con los nombres: 'circuito' es el nombre del circuito y 'circuito' es también uno
+        # de los cuatro modelos. La primera versión puso los dos en la misma clave y el número
+        # del modelo pisó el nombre, con lo que la tabla del tablero se quedó sin circuitos.
+        # Los errores de modelo van con prefijo 'error_' para que no se vuelvan a chocar.
         "detalle": [{
             "circuito": f["circuito"],
             "year": int(f["year"]),
             "compuesto": f["compound"],
-            "observada": _numero(f, "pendiente_observada"),
-            "calendario": _numero(f, "pendiente_calendario"),
-            "circuito_pendiente": _numero(f, "pendiente_circuito"),
+            "pendiente_observada": _numero(f, "pendiente_observada"),
+            "pendiente_calendario": _numero(f, "pendiente_calendario"),
+            "pendiente_circuito": _numero(f, "pendiente_circuito"),
             "ganador": f["ganador_en_la_carrera"],
-            **{m: _numero(f, c) for m, c in columna.items()},
+            **{f"error_{m}": _numero(f, c) for m, c in columna.items()},
         } for f in filas],
     }
 
