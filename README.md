@@ -176,6 +176,8 @@ está en [`CLAUDE.md`](CLAUDE.md), que Claude Code lee automáticamente al abrir
 
 ### El tablero público
 
+**En vivo: <https://f1-pit-wall-six.vercel.app>**
+
 `web/` es un Next.js con export estático que publica estas cifras para que alguien las pueda
 mirar sin clonar nada. **No consulta a OpenF1 ni necesita una llave:** los seis JSON que lee
 los escribe `scripts/exportar_tablero.py` desde los CSV versionados, y
