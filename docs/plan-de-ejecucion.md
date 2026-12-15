@@ -950,8 +950,9 @@ viejos en vez de borrados**, porque borrarlos escondería que existieron.
 
 ## Etapa 9 — El tablero público ✅ TERMINADA (15 dic 2026)
 
-**Rama:** `etapa-9-tablero-publico`. **Objetivo:** que alguien pueda ver y probar el proyecto sin
-clonarlo, sin llaves y sin que cada visita cueste plata.
+**Rama:** `etapa-9-tablero-publico`. **En vivo:** <https://f1-pit-wall-six.vercel.app>.
+**Objetivo:** que alguien pueda ver y probar el proyecto sin clonarlo, sin llaves y sin que cada
+visita cueste plata.
 
 **La decisión que lo define:** el sitio es estático. `scripts/exportar_tablero.py` lee los CSV
 versionados y escribe seis JSON en `web/public/data/`; `web/` es un Next.js 16.5 con
