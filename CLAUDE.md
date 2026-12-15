@@ -517,6 +517,9 @@ como la lee el modelo.
 
 ## El tablero público (15 dic 2026, etapa 9)
 
+**En vivo: <https://f1-pit-wall-six.vercel.app>** (Vercel, proyecto `f1-pit-wall`, desplegado
+desde `web/` con `vercel deploy --prod`).
+
 **El sitio es estático de verdad: una visita no le cuesta un request a OpenF1 ni necesita una
 llave.** `scripts/exportar_tablero.py` lee los CSV versionados y escribe seis JSON en
 `web/public/data/`; `web/` es un Next.js 16.5 con `output: "export"` que los importa en tiempo de
