@@ -16,8 +16,13 @@ El filtro no se reimplementa aquí: se importa `_marcar_lentas_para_su_stint` de
 que es el mismo código que corre cuando los datos vienen de la API. Dos implementaciones de
 la misma regla se desalinean el día que alguien toque una sola.
 
-Solo reescribe dos columnas, 'limpia' y 'motivo_exclusion'; todo lo demás se copia tal cual,
-byte por byte, para que el diff muestre únicamente lo que de verdad cambió.
+Del CSV de vueltas solo reescribe dos columnas, 'limpia' y 'motivo_exclusion'; todo lo demás
+se copia tal cual, byte por byte, para que el diff muestre únicamente lo que de verdad cambió.
+
+Del CSV índice reescribe 'vueltas_limpias' y 'porcentaje_limpias', que son la misma cuenta
+vista por carrera. La primera versión de este script no lo hacía y las dos mitades del dato
+quedaron contradiciéndose en 68 de 71 carreras: el índice decía 73,0 % donde las vueltas
+decían 68,7 %. Hay una prueba que compara las dos cuentas para que no vuelva a pasar.
 
 Uso, desde la raíz del repo:
     uv run python scripts/refiltrar_temporadas.py            # 2024, 2025 y 2026
@@ -106,7 +111,50 @@ def refiltrar(ruta: Path, exceso: float, simular: bool) -> dict[str, int]:
     print(f"  limpias: {limpias} ({100 * limpias / len(vistas):.1f} %)")
     for cambio, n in cuenta.most_common():
         print(f"  {n:6d}  {cambio}")
-    return {"vueltas": len(vistas), "limpias": limpias}
+    por_sesion = {clave: sum(1 for v in filas if v["limpia"]) for clave, filas in por_carrera.items()}
+    totales_sesion = {clave: len(filas) for clave, filas in por_carrera.items()}
+    return {"vueltas": len(vistas), "limpias": limpias,
+            "_por_sesion": por_sesion, "_totales_sesion": totales_sesion}
+
+
+def actualizar_indice(ruta: Path, por_sesion: dict[str, int], totales: dict[str, int],
+                      simular: bool) -> int:
+    """Pone en el índice de carreras la cuenta de limpias que acaba de quedar en las vueltas.
+
+    El porcentaje se recalcula contra las vueltas TOTALES de esa carrera, igual que lo hace
+    construir_temporada, no contra las de la temporada.
+    """
+    if not ruta.exists():
+        print(f"  {ruta.name} no existe; el índice no se tocó.")
+        return 0
+    with ruta.open(encoding="utf-8-sig", newline="") as archivo:
+        lector = csv.reader(archivo)
+        encabezado = next(lector)
+        filas = list(lector)
+    col = {nombre: i for i, nombre in enumerate(encabezado)}
+    faltan = [c for c in ("session_key", "vueltas_limpias", "porcentaje_limpias") if c not in col]
+    if faltan:
+        raise SystemExit(f"{ruta.name} no tiene las columnas {faltan}: ¿es un CSV índice?")
+
+    cambiadas = 0
+    for fila in filas:
+        clave = fila[col["session_key"]]
+        if clave not in por_sesion:
+            continue
+        limpias = por_sesion[clave]
+        total = totales.get(clave) or 0
+        nuevo_pct = f"{round(100 * limpias / total, 1)}" if total else ""
+        if fila[col["vueltas_limpias"]] != str(limpias):
+            cambiadas += 1
+        fila[col["vueltas_limpias"]] = str(limpias)
+        fila[col["porcentaje_limpias"]] = nuevo_pct
+    if not simular:
+        with ruta.open("w", encoding="utf-8-sig", newline="") as archivo:
+            escritor = csv.writer(archivo)
+            escritor.writerow(encabezado)
+            escritor.writerows(filas)
+    print(f"  {ruta.name}: {cambiadas} de {len(filas)} carreras con otra cuenta de limpias")
+    return cambiadas
 
 
 def main() -> None:
@@ -119,7 +167,10 @@ def main() -> None:
         if not ruta.exists():
             print(f"{ruta.name} no existe; se salta.")
             continue
-        for clave, valor in refiltrar(ruta, EXCESO_DE_RITMO, simular).items():
+        resultado = refiltrar(ruta, EXCESO_DE_RITMO, simular)
+        actualizar_indice(SALIDAS / f"f1_temporada_{year}_Race_carreras.csv",
+                          resultado.pop("_por_sesion"), resultado.pop("_totales_sesion"), simular)
+        for clave, valor in resultado.items():
             totales[clave] += valor
     if totales:
         print(f"\nTOTAL: {totales['limpias']} limpias de {totales['vueltas']} "

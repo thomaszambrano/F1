@@ -1,25 +1,25 @@
 ﻿orden,session_key,year,fecha,pais,circuito,location,tipo,vueltas_de_carrera,vueltas_totales,vueltas_limpias,porcentaje_limpias,pilotos,paradas,mediana_lane_duration_seg,compuestos,lluvia,nota
-1,9693,2025,2025-03-16,Australia,Melbourne,Melbourne,Race,58,928,178,19.2,20,82,16.15,INTERMEDIATE:144|MEDIUM:26|HARD:8,True,"cobertura baja, lluvia, 33 vueltas neutralizadas"
-2,9998,2025,2025-03-23,China,Shanghai,Shanghai,Race,56,1066,899,84.3,20,25,22.721,HARD:730|MEDIUM:169,False,
-3,10006,2025,2025-04-06,Japan,Suzuka,Suzuka,Race,53,1059,997,94.1,20,21,23.515,HARD:521|MEDIUM:418|SOFT:58,False,
-4,10014,2025,2025-04-13,Bahrain,Sakhir,Sakhir,Race,57,1129,873,77.3,20,42,24.797,MEDIUM:425|HARD:226|SOFT:222,False,
-5,10022,2025,2025-04-20,Saudi Arabia,Jeddah,Jeddah,Race,50,899,791,88.0,20,19,20.827,HARD:561|MEDIUM:230,False,
-6,10033,2025,2025-05-04,United States,Miami,Miami Gardens,Race,57,559,406,72.6,19,18,22.366,HARD:279|MEDIUM:127,True,lluvia
-7,9987,2025,2025-05-18,Italy,Imola,Imola,Race,63,1207,879,72.8,20,37,30.317,HARD:584|MEDIUM:295,False,15 vueltas neutralizadas
-8,9979,2025,2025-05-25,Monaco,Monte Carlo,Monaco,Race,78,1425,991,69.5,20,40,24.316,HARD:580|MEDIUM:367|SOFT:44,False,11 vueltas neutralizadas
-9,9971,2025,2025-06-01,Spain,Catalunya,Barcelona,Race,66,1204,956,79.4,19,54,22.162,SOFT:502|MEDIUM:449|HARD:5,False,
-10,9963,2025,2025-06-15,Canada,Montreal,Montréal,Race,70,1349,1142,84.7,20,82,18.2,HARD:892|MEDIUM:250,True,lluvia
-11,9955,2025,2025-06-29,Austria,Spielberg,Spielberg,Race,70,1128,956,84.8,20,32,21.678,MEDIUM:509|HARD:397|SOFT:50,False,
-12,9947,2025,2025-07-06,United Kingdom,Silverstone,Silverstone,Race,52,827,78,9.4,20,35,28.917,MEDIUM:55|SOFT:15|HARD:5|INTERMEDIATE:3,True,"cobertura baja, lluvia, 28 vueltas neutralizadas"
+1,9693,2025,2025-03-16,Australia,Melbourne,Melbourne,Race,58,928,287,30.9,20,82,16.15,INTERMEDIATE:144|MEDIUM:26|HARD:8,True,"cobertura baja, lluvia, 33 vueltas neutralizadas"
+2,9998,2025,2025-03-23,China,Shanghai,Shanghai,Race,56,1066,839,78.7,20,25,22.721,HARD:730|MEDIUM:169,False,
+3,10006,2025,2025-04-06,Japan,Suzuka,Suzuka,Race,53,1059,941,88.9,20,21,23.515,HARD:521|MEDIUM:418|SOFT:58,False,
+4,10014,2025,2025-04-13,Bahrain,Sakhir,Sakhir,Race,57,1129,833,73.8,20,42,24.797,MEDIUM:425|HARD:226|SOFT:222,False,
+5,10022,2025,2025-04-20,Saudi Arabia,Jeddah,Jeddah,Race,50,899,752,83.6,20,19,20.827,HARD:561|MEDIUM:230,False,
+6,10033,2025,2025-05-04,United States,Miami,Miami Gardens,Race,57,559,403,72.1,19,18,22.366,HARD:279|MEDIUM:127,True,lluvia
+7,9987,2025,2025-05-18,Italy,Imola,Imola,Race,63,1207,812,67.3,20,37,30.317,HARD:584|MEDIUM:295,False,15 vueltas neutralizadas
+8,9979,2025,2025-05-25,Monaco,Monte Carlo,Monaco,Race,78,1425,877,61.5,20,40,24.316,HARD:580|MEDIUM:367|SOFT:44,False,11 vueltas neutralizadas
+9,9971,2025,2025-06-01,Spain,Catalunya,Barcelona,Race,66,1204,887,73.7,19,54,22.162,SOFT:502|MEDIUM:449|HARD:5,False,
+10,9963,2025,2025-06-15,Canada,Montreal,Montréal,Race,70,1349,1030,76.4,20,82,18.2,HARD:892|MEDIUM:250,True,lluvia
+11,9955,2025,2025-06-29,Austria,Spielberg,Spielberg,Race,70,1128,872,77.3,20,32,21.678,MEDIUM:509|HARD:397|SOFT:50,False,
+12,9947,2025,2025-07-06,United Kingdom,Silverstone,Silverstone,Race,52,827,278,33.6,20,35,28.917,MEDIUM:55|SOFT:15|HARD:5|INTERMEDIATE:3,True,"cobertura baja, lluvia, 28 vueltas neutralizadas"
 13,9939,2025,2025-07-27,Belgium,Spa-Francorchamps,Spa-Francorchamps,Race,44,879,0,0.0,20,26,23.678,,True,"cobertura baja, lluvia, 44 vueltas neutralizadas"
-14,9928,2025,2025-08-03,Hungary,Hungaroring,Budapest,Race,70,1369,1269,92.7,20,29,21.5,HARD:722|MEDIUM:507|SOFT:40,False,
-15,9920,2025,2025-08-31,Netherlands,Zandvoort,Zandvoort,Race,72,1365,894,65.5,20,40,18.014,HARD:414|MEDIUM:308|SOFT:172,False,24 vueltas neutralizadas
-16,9912,2025,2025-09-07,Italy,Monza,Monza,Race,53,976,861,88.2,20,19,24.916,HARD:458|MEDIUM:380|SOFT:23,False,
-17,9904,2025,2025-09-21,Azerbaijan,Baku,Baku,Race,51,968,711,73.5,20,21,20.669,HARD:464|MEDIUM:247,False,12 vueltas neutralizadas
-18,9896,2025,2025-10-05,Singapore,Singapore,Marina Bay,Race,62,1229,1060,86.2,20,23,24.075,HARD:460|MEDIUM:425|SOFT:175,True,lluvia
-19,9888,2025,2025-10-19,United States,Austin,Austin,Race,56,1067,874,81.9,20,21,24.007,MEDIUM:442|SOFT:391|HARD:41,False,
-20,9877,2025,2025-10-26,Mexico,Mexico City,Mexico City,Race,71,1266,1076,85.0,20,27,22.647,SOFT:594|MEDIUM:406|HARD:76,False,
-21,9869,2025,2025-11-09,Brazil,Interlagos,São Paulo,Race,71,1252,1015,81.1,20,37,23.49,MEDIUM:803|SOFT:171|HARD:41,False,
-22,9858,2025,2025-11-23,United States,Las Vegas,Las Vegas,Race,50,888,722,81.3,20,23,21.638,HARD:503|MEDIUM:219,False,
-23,9850,2025,2025-11-30,Qatar,Lusail,Lusail,Race,57,1070,902,84.3,20,41,28.942,MEDIUM:568|HARD:296|SOFT:38,False,
-24,9839,2025,2025-12-07,United Arab Emirates,Yas Marina Circuit,Yas Island,Race,58,1156,1062,91.9,20,27,21.799,HARD:677|MEDIUM:371|SOFT:14,False,
+14,9928,2025,2025-08-03,Hungary,Hungaroring,Budapest,Race,70,1369,1123,82.0,20,29,21.5,HARD:722|MEDIUM:507|SOFT:40,False,
+15,9920,2025,2025-08-31,Netherlands,Zandvoort,Zandvoort,Race,72,1365,861,63.1,20,40,18.014,HARD:414|MEDIUM:308|SOFT:172,False,24 vueltas neutralizadas
+16,9912,2025,2025-09-07,Italy,Monza,Monza,Race,53,976,792,81.1,20,19,24.916,HARD:458|MEDIUM:380|SOFT:23,False,
+17,9904,2025,2025-09-21,Azerbaijan,Baku,Baku,Race,51,968,664,68.6,20,21,20.669,HARD:464|MEDIUM:247,False,12 vueltas neutralizadas
+18,9896,2025,2025-10-05,Singapore,Singapore,Marina Bay,Race,62,1229,929,75.6,20,23,24.075,HARD:460|MEDIUM:425|SOFT:175,True,lluvia
+19,9888,2025,2025-10-19,United States,Austin,Austin,Race,56,1067,843,79.0,20,21,24.007,MEDIUM:442|SOFT:391|HARD:41,False,
+20,9877,2025,2025-10-26,Mexico,Mexico City,Mexico City,Race,71,1266,1008,79.6,20,27,22.647,SOFT:594|MEDIUM:406|HARD:76,False,
+21,9869,2025,2025-11-09,Brazil,Interlagos,São Paulo,Race,71,1252,956,76.4,20,37,23.49,MEDIUM:803|SOFT:171|HARD:41,False,
+22,9858,2025,2025-11-23,United States,Las Vegas,Las Vegas,Race,50,888,683,76.9,20,23,21.638,HARD:503|MEDIUM:219,False,
+23,9850,2025,2025-11-30,Qatar,Lusail,Lusail,Race,57,1070,861,80.5,20,41,28.942,MEDIUM:568|HARD:296|SOFT:38,False,
+24,9839,2025,2025-12-07,United Arab Emirates,Yas Marina Circuit,Yas Island,Race,58,1156,989,85.6,20,27,21.799,HARD:677|MEDIUM:371|SOFT:14,False,

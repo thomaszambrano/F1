@@ -1,0 +1,782 @@
+{
+ "carreras": 71,
+ "exceso_de_ritmo": 0.01,
+ "limpias": 54122,
+ "motivos": {
+  "entrada_a_pits": 2362,
+  "lenta_para_su_stint": 6121,
+  "limpia": 54122,
+  "neutralizada_sc_o_bandera": 12989,
+  "salida_de_pits": 2575,
+  "sin_tiempo": 240,
+  "vuelta_1_arrancada_parada": 1392
+ },
+ "por_temporada": [
+  {
+   "carreras": 24,
+   "carreras_detalle": [
+    {
+     "circuito": "Sakhir",
+     "fecha": "2024-03-02",
+     "limpias": 936,
+     "lluvia": false,
+     "pais": "Bahrain",
+     "paradas": 43,
+     "porcentaje": 82.9,
+     "vueltas": 1129
+    },
+    {
+     "circuito": "Jeddah",
+     "fecha": "2024-03-09",
+     "limpias": 682,
+     "lluvia": false,
+     "pais": "Saudi Arabia",
+     "paradas": 19,
+     "porcentaje": 75.6,
+     "vueltas": 902
+    },
+    {
+     "circuito": "Melbourne",
+     "fecha": "2024-03-24",
+     "limpias": 781,
+     "lluvia": false,
+     "pais": "Australia",
+     "paradas": 36,
+     "porcentaje": 78.3,
+     "vueltas": 998
+    },
+    {
+     "circuito": "Suzuka",
+     "fecha": "2024-04-07",
+     "limpias": 0,
+     "lluvia": false,
+     "pais": "Japan",
+     "paradas": 54,
+     "porcentaje": 0.0,
+     "vueltas": 908
+    },
+    {
+     "circuito": "Shanghai",
+     "fecha": "2024-04-21",
+     "limpias": 652,
+     "lluvia": false,
+     "pais": "China",
+     "paradas": 40,
+     "porcentaje": 63.1,
+     "vueltas": 1033
+    },
+    {
+     "circuito": "Miami",
+     "fecha": "2024-05-05",
+     "limpias": 821,
+     "lluvia": false,
+     "pais": "United States",
+     "paradas": 28,
+     "porcentaje": 73.8,
+     "vueltas": 1112
+    },
+    {
+     "circuito": "Imola",
+     "fecha": "2024-05-19",
+     "limpias": 1031,
+     "lluvia": false,
+     "pais": "Italy",
+     "paradas": 27,
+     "porcentaje": 83.2,
+     "vueltas": 1239
+    },
+    {
+     "circuito": "Monte Carlo",
+     "fecha": "2024-05-26",
+     "limpias": 0,
+     "lluvia": false,
+     "pais": "Monaco",
+     "paradas": 23,
+     "porcentaje": 0.0,
+     "vueltas": 1237
+    },
+    {
+     "circuito": "Montreal",
+     "fecha": "2024-06-09",
+     "limpias": 524,
+     "lluvia": true,
+     "pais": "Canada",
+     "paradas": 42,
+     "porcentaje": 41.2,
+     "vueltas": 1272
+    },
+    {
+     "circuito": "Catalunya",
+     "fecha": "2024-06-23",
+     "limpias": 1098,
+     "lluvia": true,
+     "pais": "Spain",
+     "paradas": 42,
+     "porcentaje": 83.8,
+     "vueltas": 1310
+    },
+    {
+     "circuito": "Spielberg",
+     "fecha": "2024-06-30",
+     "limpias": 1130,
+     "lluvia": true,
+     "pais": "Austria",
+     "paradas": 45,
+     "porcentaje": 80.3,
+     "vueltas": 1407
+    },
+    {
+     "circuito": "Silverstone",
+     "fecha": "2024-07-07",
+     "limpias": 666,
+     "lluvia": true,
+     "pais": "United Kingdom",
+     "paradas": 45,
+     "porcentaje": 69.2,
+     "vueltas": 962
+    },
+    {
+     "circuito": "Hungaroring",
+     "fecha": "2024-07-21",
+     "limpias": 1074,
+     "lluvia": false,
+     "pais": "Hungary",
+     "paradas": 40,
+     "porcentaje": 79.2,
+     "vueltas": 1356
+    },
+    {
+     "circuito": "Spa-Francorchamps",
+     "fecha": "2024-07-28",
+     "limpias": 695,
+     "lluvia": false,
+     "pais": "Belgium",
+     "paradas": 34,
+     "porcentaje": 82.5,
+     "vueltas": 842
+    },
+    {
+     "circuito": "Zandvoort",
+     "fecha": "2024-08-25",
+     "limpias": 1233,
+     "lluvia": false,
+     "pais": "Netherlands",
+     "paradas": 26,
+     "porcentaje": 86.5,
+     "vueltas": 1426
+    },
+    {
+     "circuito": "Monza",
+     "fecha": "2024-09-01",
+     "limpias": 852,
+     "lluvia": false,
+     "pais": "Italy",
+     "paradas": 30,
+     "porcentaje": 84.4,
+     "vueltas": 1009
+    },
+    {
+     "circuito": "Baku",
+     "fecha": "2024-09-15",
+     "limpias": 755,
+     "lluvia": false,
+     "pais": "Azerbaijan",
+     "paradas": 22,
+     "porcentaje": 77.4,
+     "vueltas": 975
+    },
+    {
+     "circuito": "Singapore",
+     "fecha": "2024-09-22",
+     "limpias": 1000,
+     "lluvia": false,
+     "pais": "Singapore",
+     "paradas": 23,
+     "porcentaje": 84.8,
+     "vueltas": 1179
+    },
+    {
+     "circuito": "Austin",
+     "fecha": "2024-10-20",
+     "limpias": 766,
+     "lluvia": false,
+     "pais": "United States",
+     "paradas": 23,
+     "porcentaje": 72.3,
+     "vueltas": 1059
+    },
+    {
+     "circuito": "Mexico City",
+     "fecha": "2024-10-27",
+     "limpias": 948,
+     "lluvia": false,
+     "pais": "Mexico",
+     "paradas": 21,
+     "porcentaje": 78.0,
+     "vueltas": 1216
+    },
+    {
+     "circuito": "Interlagos",
+     "fecha": "2024-11-03",
+     "limpias": 574,
+     "lluvia": true,
+     "pais": "Brazil",
+     "paradas": 35,
+     "porcentaje": 50.5,
+     "vueltas": 1137
+    },
+    {
+     "circuito": "Las Vegas",
+     "fecha": "2024-11-24",
+     "limpias": 727,
+     "lluvia": false,
+     "pais": "United States",
+     "paradas": 39,
+     "porcentaje": 77.3,
+     "vueltas": 940
+    },
+    {
+     "circuito": "Lusail",
+     "fecha": "2024-12-01",
+     "limpias": 527,
+     "lluvia": false,
+     "pais": "Qatar",
+     "paradas": 60,
+     "porcentaje": 55.8,
+     "vueltas": 944
+    },
+    {
+     "circuito": "Yas Marina Circuit",
+     "fecha": "2024-12-08",
+     "limpias": 821,
+     "lluvia": false,
+     "pais": "United Arab Emirates",
+     "paradas": 28,
+     "porcentaje": 79.2,
+     "vueltas": 1037
+    }
+   ],
+   "limpias": 18293,
+   "motivos": {
+    "entrada_a_pits": 750,
+    "lenta_para_su_stint": 2077,
+    "limpia": 18293,
+    "neutralizada_sc_o_bandera": 4164,
+    "salida_de_pits": 824,
+    "sin_tiempo": 86,
+    "vuelta_1_arrancada_parada": 435
+   },
+   "porcentaje_limpias": 68.7,
+   "vueltas": 26629,
+   "year": 2024
+  },
+  {
+   "carreras": 24,
+   "carreras_detalle": [
+    {
+     "circuito": "Melbourne",
+     "fecha": "2025-03-16",
+     "limpias": 287,
+     "lluvia": true,
+     "pais": "Australia",
+     "paradas": 82,
+     "porcentaje": 30.9,
+     "vueltas": 928
+    },
+    {
+     "circuito": "Shanghai",
+     "fecha": "2025-03-23",
+     "limpias": 839,
+     "lluvia": false,
+     "pais": "China",
+     "paradas": 25,
+     "porcentaje": 78.7,
+     "vueltas": 1066
+    },
+    {
+     "circuito": "Suzuka",
+     "fecha": "2025-04-06",
+     "limpias": 941,
+     "lluvia": false,
+     "pais": "Japan",
+     "paradas": 21,
+     "porcentaje": 88.9,
+     "vueltas": 1059
+    },
+    {
+     "circuito": "Sakhir",
+     "fecha": "2025-04-13",
+     "limpias": 833,
+     "lluvia": false,
+     "pais": "Bahrain",
+     "paradas": 42,
+     "porcentaje": 73.8,
+     "vueltas": 1129
+    },
+    {
+     "circuito": "Jeddah",
+     "fecha": "2025-04-20",
+     "limpias": 752,
+     "lluvia": false,
+     "pais": "Saudi Arabia",
+     "paradas": 19,
+     "porcentaje": 83.6,
+     "vueltas": 899
+    },
+    {
+     "circuito": "Miami",
+     "fecha": "2025-05-04",
+     "limpias": 403,
+     "lluvia": true,
+     "pais": "United States",
+     "paradas": 18,
+     "porcentaje": 72.1,
+     "vueltas": 559
+    },
+    {
+     "circuito": "Imola",
+     "fecha": "2025-05-18",
+     "limpias": 812,
+     "lluvia": false,
+     "pais": "Italy",
+     "paradas": 37,
+     "porcentaje": 67.3,
+     "vueltas": 1207
+    },
+    {
+     "circuito": "Monte Carlo",
+     "fecha": "2025-05-25",
+     "limpias": 877,
+     "lluvia": false,
+     "pais": "Monaco",
+     "paradas": 40,
+     "porcentaje": 61.5,
+     "vueltas": 1425
+    },
+    {
+     "circuito": "Catalunya",
+     "fecha": "2025-06-01",
+     "limpias": 887,
+     "lluvia": false,
+     "pais": "Spain",
+     "paradas": 54,
+     "porcentaje": 73.7,
+     "vueltas": 1204
+    },
+    {
+     "circuito": "Montreal",
+     "fecha": "2025-06-15",
+     "limpias": 1030,
+     "lluvia": true,
+     "pais": "Canada",
+     "paradas": 82,
+     "porcentaje": 76.4,
+     "vueltas": 1349
+    },
+    {
+     "circuito": "Spielberg",
+     "fecha": "2025-06-29",
+     "limpias": 872,
+     "lluvia": false,
+     "pais": "Austria",
+     "paradas": 32,
+     "porcentaje": 77.3,
+     "vueltas": 1128
+    },
+    {
+     "circuito": "Silverstone",
+     "fecha": "2025-07-06",
+     "limpias": 278,
+     "lluvia": true,
+     "pais": "United Kingdom",
+     "paradas": 35,
+     "porcentaje": 33.6,
+     "vueltas": 827
+    },
+    {
+     "circuito": "Spa-Francorchamps",
+     "fecha": "2025-07-27",
+     "limpias": 0,
+     "lluvia": true,
+     "pais": "Belgium",
+     "paradas": 26,
+     "porcentaje": 0.0,
+     "vueltas": 879
+    },
+    {
+     "circuito": "Hungaroring",
+     "fecha": "2025-08-03",
+     "limpias": 1123,
+     "lluvia": false,
+     "pais": "Hungary",
+     "paradas": 29,
+     "porcentaje": 82.0,
+     "vueltas": 1369
+    },
+    {
+     "circuito": "Zandvoort",
+     "fecha": "2025-08-31",
+     "limpias": 861,
+     "lluvia": false,
+     "pais": "Netherlands",
+     "paradas": 40,
+     "porcentaje": 63.1,
+     "vueltas": 1365
+    },
+    {
+     "circuito": "Monza",
+     "fecha": "2025-09-07",
+     "limpias": 792,
+     "lluvia": false,
+     "pais": "Italy",
+     "paradas": 19,
+     "porcentaje": 81.1,
+     "vueltas": 976
+    },
+    {
+     "circuito": "Baku",
+     "fecha": "2025-09-21",
+     "limpias": 664,
+     "lluvia": false,
+     "pais": "Azerbaijan",
+     "paradas": 21,
+     "porcentaje": 68.6,
+     "vueltas": 968
+    },
+    {
+     "circuito": "Singapore",
+     "fecha": "2025-10-05",
+     "limpias": 929,
+     "lluvia": true,
+     "pais": "Singapore",
+     "paradas": 23,
+     "porcentaje": 75.6,
+     "vueltas": 1229
+    },
+    {
+     "circuito": "Austin",
+     "fecha": "2025-10-19",
+     "limpias": 843,
+     "lluvia": false,
+     "pais": "United States",
+     "paradas": 21,
+     "porcentaje": 79.0,
+     "vueltas": 1067
+    },
+    {
+     "circuito": "Mexico City",
+     "fecha": "2025-10-26",
+     "limpias": 1008,
+     "lluvia": false,
+     "pais": "Mexico",
+     "paradas": 27,
+     "porcentaje": 79.6,
+     "vueltas": 1266
+    },
+    {
+     "circuito": "Interlagos",
+     "fecha": "2025-11-09",
+     "limpias": 956,
+     "lluvia": false,
+     "pais": "Brazil",
+     "paradas": 37,
+     "porcentaje": 76.4,
+     "vueltas": 1252
+    },
+    {
+     "circuito": "Las Vegas",
+     "fecha": "2025-11-23",
+     "limpias": 683,
+     "lluvia": false,
+     "pais": "United States",
+     "paradas": 23,
+     "porcentaje": 76.9,
+     "vueltas": 888
+    },
+    {
+     "circuito": "Lusail",
+     "fecha": "2025-11-30",
+     "limpias": 861,
+     "lluvia": false,
+     "pais": "Qatar",
+     "paradas": 41,
+     "porcentaje": 80.5,
+     "vueltas": 1070
+    },
+    {
+     "circuito": "Yas Marina Circuit",
+     "fecha": "2025-12-07",
+     "limpias": 989,
+     "lluvia": false,
+     "pais": "United Arab Emirates",
+     "paradas": 27,
+     "porcentaje": 85.6,
+     "vueltas": 1156
+    }
+   ],
+   "limpias": 18520,
+   "motivos": {
+    "entrada_a_pits": 729,
+    "lenta_para_su_stint": 1748,
+    "limpia": 18520,
+    "neutralizada_sc_o_bandera": 3933,
+    "salida_de_pits": 816,
+    "sin_tiempo": 54,
+    "vuelta_1_arrancada_parada": 465
+   },
+   "porcentaje_limpias": 70.5,
+   "vueltas": 26265,
+   "year": 2025
+  },
+  {
+   "carreras": 23,
+   "carreras_detalle": [
+    {
+     "circuito": "Melbourne",
+     "fecha": "2026-03-08",
+     "limpias": 639,
+     "lluvia": false,
+     "pais": "Australia",
+     "paradas": 26,
+     "porcentaje": 63.4,
+     "vueltas": 1008
+    },
+    {
+     "circuito": "Shanghai",
+     "fecha": "2026-03-15",
+     "limpias": 590,
+     "lluvia": false,
+     "pais": "China",
+     "paradas": 19,
+     "porcentaje": 63.9,
+     "vueltas": 924
+    },
+    {
+     "circuito": "Suzuka",
+     "fecha": "2026-03-29",
+     "limpias": 852,
+     "lluvia": false,
+     "pais": "Japan",
+     "paradas": 29,
+     "porcentaje": 76.9,
+     "vueltas": 1108
+    },
+    {
+     "circuito": "Miami",
+     "fecha": "2026-05-03",
+     "limpias": 665,
+     "lluvia": true,
+     "pais": "United States",
+     "paradas": 22,
+     "porcentaje": 63.8,
+     "vueltas": 1042
+    },
+    {
+     "circuito": "Montreal",
+     "fecha": "2026-05-24",
+     "limpias": 565,
+     "lluvia": false,
+     "pais": "Canada",
+     "paradas": 34,
+     "porcentaje": 46.6,
+     "vueltas": 1212
+    },
+    {
+     "circuito": "Monte Carlo",
+     "fecha": "2026-06-07",
+     "limpias": 830,
+     "lluvia": false,
+     "pais": "Monaco",
+     "paradas": 86,
+     "porcentaje": 57.2,
+     "vueltas": 1452
+    },
+    {
+     "circuito": "Catalunya",
+     "fecha": "2026-06-14",
+     "limpias": 869,
+     "lluvia": false,
+     "pais": "Spain",
+     "paradas": 48,
+     "porcentaje": 70.0,
+     "vueltas": 1241
+    },
+    {
+     "circuito": "Spielberg",
+     "fecha": "2026-06-28",
+     "limpias": 969,
+     "lluvia": false,
+     "pais": "Austria",
+     "paradas": 41,
+     "porcentaje": 72.2,
+     "vueltas": 1342
+    },
+    {
+     "circuito": "Silverstone",
+     "fecha": "2026-07-05",
+     "limpias": 721,
+     "lluvia": false,
+     "pais": "United Kingdom",
+     "paradas": 51,
+     "porcentaje": 64.7,
+     "vueltas": 1114
+    },
+    {
+     "circuito": "Spa-Francorchamps",
+     "fecha": "2026-07-19",
+     "limpias": 577,
+     "lluvia": false,
+     "pais": "Belgium",
+     "paradas": 28,
+     "porcentaje": 65.9,
+     "vueltas": 875
+    },
+    {
+     "circuito": "Hungaroring",
+     "fecha": "2026-07-26",
+     "limpias": 1037,
+     "lluvia": false,
+     "pais": "Hungary",
+     "paradas": 45,
+     "porcentaje": 72.4,
+     "vueltas": 1432
+    },
+    {
+     "circuito": "Zandvoort",
+     "fecha": "2026-08-23",
+     "limpias": 902,
+     "lluvia": true,
+     "pais": "Netherlands",
+     "paradas": 65,
+     "porcentaje": 65.7,
+     "vueltas": 1372
+    },
+    {
+     "circuito": "Monza",
+     "fecha": "2026-09-06",
+     "limpias": 402,
+     "lluvia": false,
+     "pais": "Italy",
+     "paradas": 30,
+     "porcentaje": 38.1,
+     "vueltas": 1055
+    },
+    {
+     "circuito": "Madring",
+     "fecha": "2026-09-13",
+     "limpias": 756,
+     "lluvia": false,
+     "pais": "Spain",
+     "paradas": 25,
+     "porcentaje": 68.2,
+     "vueltas": 1109
+    },
+    {
+     "circuito": "Baku",
+     "fecha": "2026-09-26",
+     "limpias": 602,
+     "lluvia": false,
+     "pais": "Azerbaijan",
+     "paradas": 36,
+     "porcentaje": 61.2,
+     "vueltas": 983
+    },
+    {
+     "circuito": "Kuala Lumpur",
+     "fecha": "2026-10-04",
+     "limpias": 542,
+     "lluvia": true,
+     "pais": "Bahrain",
+     "paradas": 73,
+     "porcentaje": 47.3,
+     "vueltas": 1145
+    },
+    {
+     "circuito": "Singapore",
+     "fecha": "2026-10-11",
+     "limpias": 880,
+     "lluvia": false,
+     "pais": "Singapore",
+     "paradas": 25,
+     "porcentaje": 71.0,
+     "vueltas": 1240
+    },
+    {
+     "circuito": "Austin",
+     "fecha": "2026-10-25",
+     "limpias": 821,
+     "lluvia": false,
+     "pais": "United States",
+     "paradas": 32,
+     "porcentaje": 70.4,
+     "vueltas": 1166
+    },
+    {
+     "circuito": "Mexico City",
+     "fecha": "2026-11-01",
+     "limpias": 771,
+     "lluvia": false,
+     "pais": "Mexico",
+     "paradas": 67,
+     "porcentaje": 56.3,
+     "vueltas": 1369
+    },
+    {
+     "circuito": "Interlagos",
+     "fecha": "2026-11-08",
+     "limpias": 881,
+     "lluvia": true,
+     "pais": "Brazil",
+     "paradas": 58,
+     "porcentaje": 61.3,
+     "vueltas": 1437
+    },
+    {
+     "circuito": "Las Vegas",
+     "fecha": "2026-11-22",
+     "limpias": 629,
+     "lluvia": false,
+     "pais": "United States",
+     "paradas": 23,
+     "porcentaje": 63.6,
+     "vueltas": 989
+    },
+    {
+     "circuito": "Lusail",
+     "fecha": "2026-11-29",
+     "limpias": 892,
+     "lluvia": false,
+     "pais": "Qatar",
+     "paradas": 41,
+     "porcentaje": 78.6,
+     "vueltas": 1135
+    },
+    {
+     "circuito": "Yas Marina Circuit",
+     "fecha": "2026-12-06",
+     "limpias": 917,
+     "lluvia": false,
+     "pais": "United Arab Emirates",
+     "paradas": 36,
+     "porcentaje": 79.3,
+     "vueltas": 1157
+    }
+   ],
+   "limpias": 17309,
+   "motivos": {
+    "entrada_a_pits": 883,
+    "lenta_para_su_stint": 2296,
+    "limpia": 17309,
+    "neutralizada_sc_o_bandera": 4892,
+    "salida_de_pits": 935,
+    "sin_tiempo": 100,
+    "vuelta_1_arrancada_parada": 492
+   },
+   "porcentaje_limpias": 64.3,
+   "vueltas": 26907,
+   "year": 2026
+  }
+ ],
+ "porcentaje_limpias": 67.8,
+ "vueltas": 79801
+}

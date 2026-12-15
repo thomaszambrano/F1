@@ -1,0 +1,932 @@
+{
+ "nota": "Pendiente NETA: neumático más aligeramiento del tanque. Es la que se observa en pista y la única validada fuera de muestra. La pendiente PURA necesita comparar stints dentro de la misma carrera y no se publica acá.",
+ "por_compuesto": {
+  "HARD": {
+   "compuesto": "HARD",
+   "curva": [
+    {
+     "delta": -0.165,
+     "edad": 1,
+     "vueltas": 568
+    },
+    {
+     "delta": -0.0431,
+     "edad": 2,
+     "vueltas": 724
+    },
+    {
+     "delta": 0.0171,
+     "edad": 3,
+     "vueltas": 785
+    },
+    {
+     "delta": 0.019,
+     "edad": 4,
+     "vueltas": 825
+    },
+    {
+     "delta": 0.027,
+     "edad": 5,
+     "vueltas": 844
+    },
+    {
+     "delta": 0.0577,
+     "edad": 6,
+     "vueltas": 885
+    },
+    {
+     "delta": 0.0503,
+     "edad": 7,
+     "vueltas": 870
+    },
+    {
+     "delta": 0.052,
+     "edad": 8,
+     "vueltas": 889
+    },
+    {
+     "delta": 0.0423,
+     "edad": 9,
+     "vueltas": 896
+    },
+    {
+     "delta": 0.0634,
+     "edad": 10,
+     "vueltas": 903
+    },
+    {
+     "delta": 0.0667,
+     "edad": 11,
+     "vueltas": 915
+    },
+    {
+     "delta": 0.0822,
+     "edad": 12,
+     "vueltas": 908
+    },
+    {
+     "delta": 0.0824,
+     "edad": 13,
+     "vueltas": 910
+    },
+    {
+     "delta": 0.0995,
+     "edad": 14,
+     "vueltas": 898
+    },
+    {
+     "delta": 0.0809,
+     "edad": 15,
+     "vueltas": 872
+    },
+    {
+     "delta": 0.0771,
+     "edad": 16,
+     "vueltas": 847
+    },
+    {
+     "delta": 0.0573,
+     "edad": 17,
+     "vueltas": 796
+    },
+    {
+     "delta": 0.0511,
+     "edad": 18,
+     "vueltas": 778
+    },
+    {
+     "delta": 0.064,
+     "edad": 19,
+     "vueltas": 751
+    },
+    {
+     "delta": 0.0536,
+     "edad": 20,
+     "vueltas": 725
+    },
+    {
+     "delta": 0.0348,
+     "edad": 21,
+     "vueltas": 691
+    },
+    {
+     "delta": 0.0261,
+     "edad": 22,
+     "vueltas": 646
+    },
+    {
+     "delta": 0.0289,
+     "edad": 23,
+     "vueltas": 598
+    },
+    {
+     "delta": 0.0015,
+     "edad": 24,
+     "vueltas": 585
+    },
+    {
+     "delta": 0.0081,
+     "edad": 25,
+     "vueltas": 526
+    },
+    {
+     "delta": -0.0269,
+     "edad": 26,
+     "vueltas": 474
+    },
+    {
+     "delta": -0.0602,
+     "edad": 27,
+     "vueltas": 447
+    },
+    {
+     "delta": -0.09,
+     "edad": 28,
+     "vueltas": 416
+    },
+    {
+     "delta": -0.0811,
+     "edad": 29,
+     "vueltas": 392
+    },
+    {
+     "delta": -0.1636,
+     "edad": 30,
+     "vueltas": 357
+    },
+    {
+     "delta": -0.1542,
+     "edad": 31,
+     "vueltas": 315
+    },
+    {
+     "delta": -0.1469,
+     "edad": 32,
+     "vueltas": 283
+    },
+    {
+     "delta": -0.2314,
+     "edad": 33,
+     "vueltas": 255
+    },
+    {
+     "delta": -0.2192,
+     "edad": 34,
+     "vueltas": 221
+    },
+    {
+     "delta": -0.2325,
+     "edad": 35,
+     "vueltas": 201
+    },
+    {
+     "delta": -0.2673,
+     "edad": 36,
+     "vueltas": 188
+    },
+    {
+     "delta": -0.2915,
+     "edad": 37,
+     "vueltas": 170
+    },
+    {
+     "delta": -0.294,
+     "edad": 38,
+     "vueltas": 154
+    },
+    {
+     "delta": -0.2569,
+     "edad": 39,
+     "vueltas": 143
+    },
+    {
+     "delta": -0.2376,
+     "edad": 40,
+     "vueltas": 129
+    }
+   ],
+   "por_temporada": [
+    {
+     "carreras": 21,
+     "error": 0.0008,
+     "intervalo": [
+      -0.009,
+      -0.006
+     ],
+     "pendiente_neta": -0.0075,
+     "pilotos": 25,
+     "stints": 448,
+     "vueltas": 9869,
+     "year": 2024
+    },
+    {
+     "carreras": 23,
+     "error": 0.0006,
+     "intervalo": [
+      -0.016,
+      -0.014
+     ],
+     "pendiente_neta": -0.0153,
+     "pilotos": 21,
+     "stints": 354,
+     "vueltas": 8184,
+     "year": 2025
+    },
+    {
+     "carreras": 18,
+     "error": 0.0007,
+     "intervalo": [
+      -0.005,
+      -0.003
+     ],
+     "pendiente_neta": -0.004,
+     "pilotos": 24,
+     "stints": 342,
+     "vueltas": 6438,
+     "year": 2026
+    }
+   ],
+   "total": {
+    "carreras": 62,
+    "error": 0.0004,
+    "intervalo": [
+     -0.011,
+     -0.009
+    ],
+    "pendiente_neta": -0.0099,
+    "pilotos": 32,
+    "stints": 1144,
+    "vueltas": 24491
+   }
+  },
+  "INTERMEDIATE": {
+   "compuesto": "INTERMEDIATE",
+   "curva": [
+    {
+     "delta": 0.1084,
+     "edad": 2,
+     "vueltas": 43
+    },
+    {
+     "delta": 0.0948,
+     "edad": 3,
+     "vueltas": 45
+    },
+    {
+     "delta": 0.1466,
+     "edad": 4,
+     "vueltas": 42
+    },
+    {
+     "delta": 0.1182,
+     "edad": 5,
+     "vueltas": 40
+    },
+    {
+     "delta": 0.2766,
+     "edad": 6,
+     "vueltas": 48
+    },
+    {
+     "delta": 0.2274,
+     "edad": 7,
+     "vueltas": 43
+    },
+    {
+     "delta": 0.1947,
+     "edad": 8,
+     "vueltas": 57
+    },
+    {
+     "delta": 0.2534,
+     "edad": 9,
+     "vueltas": 67
+    },
+    {
+     "delta": 0.2955,
+     "edad": 10,
+     "vueltas": 58
+    },
+    {
+     "delta": 0.3454,
+     "edad": 11,
+     "vueltas": 56
+    },
+    {
+     "delta": 0.507,
+     "edad": 12,
+     "vueltas": 58
+    },
+    {
+     "delta": 0.2879,
+     "edad": 13,
+     "vueltas": 66
+    },
+    {
+     "delta": 0.2617,
+     "edad": 14,
+     "vueltas": 67
+    },
+    {
+     "delta": 0.0833,
+     "edad": 15,
+     "vueltas": 68
+    },
+    {
+     "delta": 0.3169,
+     "edad": 16,
+     "vueltas": 63
+    },
+    {
+     "delta": 0.051,
+     "edad": 17,
+     "vueltas": 60
+    },
+    {
+     "delta": -0.2343,
+     "edad": 18,
+     "vueltas": 65
+    },
+    {
+     "delta": -0.0697,
+     "edad": 19,
+     "vueltas": 62
+    },
+    {
+     "delta": 0.0279,
+     "edad": 20,
+     "vueltas": 60
+    },
+    {
+     "delta": -0.2564,
+     "edad": 21,
+     "vueltas": 58
+    },
+    {
+     "delta": 0.066,
+     "edad": 22,
+     "vueltas": 69
+    },
+    {
+     "delta": -0.0375,
+     "edad": 23,
+     "vueltas": 71
+    },
+    {
+     "delta": 0.0351,
+     "edad": 24,
+     "vueltas": 57
+    },
+    {
+     "delta": -0.1204,
+     "edad": 25,
+     "vueltas": 48
+    },
+    {
+     "delta": -0.2477,
+     "edad": 26,
+     "vueltas": 48
+    },
+    {
+     "delta": -0.3179,
+     "edad": 27,
+     "vueltas": 45
+    },
+    {
+     "delta": -0.5027,
+     "edad": 28,
+     "vueltas": 32
+    }
+   ],
+   "por_temporada": [
+    {
+     "carreras": 3,
+     "error": 0.0046,
+     "intervalo": [
+      -0.085,
+      -0.067
+     ],
+     "pendiente_neta": -0.0758,
+     "pilotos": 23,
+     "stints": 89,
+     "vueltas": 1078,
+     "year": 2024
+    },
+    {
+     "carreras": 2,
+     "error": 0.0075,
+     "intervalo": [
+      -0.189,
+      -0.159
+     ],
+     "pendiente_neta": -0.1739,
+     "pilotos": 18,
+     "stints": 43,
+     "vueltas": 424,
+     "year": 2025
+    },
+    {
+     "carreras": 2,
+     "error": 0.0111,
+     "intervalo": [
+      -0.004,
+      0.039
+     ],
+     "pendiente_neta": 0.0174,
+     "pilotos": 21,
+     "stints": 38,
+     "vueltas": 322,
+     "year": 2026
+    }
+   ],
+   "total": {
+    "carreras": 7,
+    "error": 0.0039,
+    "intervalo": [
+     -0.092,
+     -0.077
+    ],
+    "pendiente_neta": -0.0847,
+    "pilotos": 29,
+    "stints": 170,
+    "vueltas": 1824
+   }
+  },
+  "MEDIUM": {
+   "compuesto": "MEDIUM",
+   "curva": [
+    {
+     "delta": -0.1127,
+     "edad": 1,
+     "vueltas": 464
+    },
+    {
+     "delta": -0.0955,
+     "edad": 2,
+     "vueltas": 744
+    },
+    {
+     "delta": -0.0611,
+     "edad": 3,
+     "vueltas": 819
+    },
+    {
+     "delta": -0.0399,
+     "edad": 4,
+     "vueltas": 902
+    },
+    {
+     "delta": -0.0474,
+     "edad": 5,
+     "vueltas": 923
+    },
+    {
+     "delta": -0.0346,
+     "edad": 6,
+     "vueltas": 905
+    },
+    {
+     "delta": -0.0145,
+     "edad": 7,
+     "vueltas": 932
+    },
+    {
+     "delta": -0.0066,
+     "edad": 8,
+     "vueltas": 918
+    },
+    {
+     "delta": 0.0186,
+     "edad": 9,
+     "vueltas": 912
+    },
+    {
+     "delta": 0.0301,
+     "edad": 10,
+     "vueltas": 895
+    },
+    {
+     "delta": 0.0624,
+     "edad": 11,
+     "vueltas": 886
+    },
+    {
+     "delta": 0.0841,
+     "edad": 12,
+     "vueltas": 864
+    },
+    {
+     "delta": 0.0603,
+     "edad": 13,
+     "vueltas": 832
+    },
+    {
+     "delta": 0.0743,
+     "edad": 14,
+     "vueltas": 801
+    },
+    {
+     "delta": 0.1109,
+     "edad": 15,
+     "vueltas": 732
+    },
+    {
+     "delta": 0.0925,
+     "edad": 16,
+     "vueltas": 680
+    },
+    {
+     "delta": 0.0646,
+     "edad": 17,
+     "vueltas": 643
+    },
+    {
+     "delta": 0.0729,
+     "edad": 18,
+     "vueltas": 593
+    },
+    {
+     "delta": 0.0491,
+     "edad": 19,
+     "vueltas": 559
+    },
+    {
+     "delta": 0.0014,
+     "edad": 20,
+     "vueltas": 519
+    },
+    {
+     "delta": -0.0392,
+     "edad": 21,
+     "vueltas": 458
+    },
+    {
+     "delta": -0.0313,
+     "edad": 22,
+     "vueltas": 412
+    },
+    {
+     "delta": -0.0329,
+     "edad": 23,
+     "vueltas": 404
+    },
+    {
+     "delta": -0.0372,
+     "edad": 24,
+     "vueltas": 337
+    },
+    {
+     "delta": -0.0544,
+     "edad": 25,
+     "vueltas": 294
+    },
+    {
+     "delta": -0.0557,
+     "edad": 26,
+     "vueltas": 269
+    },
+    {
+     "delta": -0.0816,
+     "edad": 27,
+     "vueltas": 238
+    },
+    {
+     "delta": -0.0685,
+     "edad": 28,
+     "vueltas": 201
+    },
+    {
+     "delta": -0.0418,
+     "edad": 29,
+     "vueltas": 143
+    },
+    {
+     "delta": -0.0462,
+     "edad": 30,
+     "vueltas": 117
+    },
+    {
+     "delta": -0.0964,
+     "edad": 31,
+     "vueltas": 110
+    },
+    {
+     "delta": -0.1261,
+     "edad": 32,
+     "vueltas": 98
+    },
+    {
+     "delta": -0.0482,
+     "edad": 33,
+     "vueltas": 88
+    },
+    {
+     "delta": -0.1106,
+     "edad": 34,
+     "vueltas": 70
+    },
+    {
+     "delta": -0.1718,
+     "edad": 35,
+     "vueltas": 57
+    },
+    {
+     "delta": -0.1458,
+     "edad": 36,
+     "vueltas": 45
+    },
+    {
+     "delta": 0.0185,
+     "edad": 37,
+     "vueltas": 39
+    },
+    {
+     "delta": -0.0402,
+     "edad": 38,
+     "vueltas": 30
+    }
+   ],
+   "por_temporada": [
+    {
+     "carreras": 20,
+     "error": 0.0009,
+     "intervalo": [
+      0.001,
+      0.005
+     ],
+     "pendiente_neta": 0.0028,
+     "pilotos": 24,
+     "stints": 407,
+     "vueltas": 6046,
+     "year": 2024
+    },
+    {
+     "carreras": 23,
+     "error": 0.0007,
+     "intervalo": [
+      -0.004,
+      -0.001
+     ],
+     "pendiente_neta": -0.0027,
+     "pilotos": 21,
+     "stints": 439,
+     "vueltas": 7461,
+     "year": 2025
+    },
+    {
+     "carreras": 22,
+     "error": 0.0008,
+     "intervalo": [
+      -0.004,
+      -0.0
+     ],
+     "pendiente_neta": -0.002,
+     "pilotos": 24,
+     "stints": 384,
+     "vueltas": 5793,
+     "year": 2026
+    }
+   ],
+   "total": {
+    "carreras": 65,
+    "error": 0.0005,
+    "intervalo": [
+     -0.002,
+     -0.0
+    ],
+    "pendiente_neta": -0.0011,
+    "pilotos": 31,
+    "stints": 1230,
+    "vueltas": 19300
+   }
+  },
+  "SOFT": {
+   "compuesto": "SOFT",
+   "curva": [
+    {
+     "delta": -0.1993,
+     "edad": 1,
+     "vueltas": 136
+    },
+    {
+     "delta": -0.0908,
+     "edad": 2,
+     "vueltas": 215
+    },
+    {
+     "delta": -0.0641,
+     "edad": 3,
+     "vueltas": 261
+    },
+    {
+     "delta": -0.1188,
+     "edad": 4,
+     "vueltas": 360
+    },
+    {
+     "delta": -0.0651,
+     "edad": 5,
+     "vueltas": 406
+    },
+    {
+     "delta": -0.0504,
+     "edad": 6,
+     "vueltas": 400
+    },
+    {
+     "delta": -0.0023,
+     "edad": 7,
+     "vueltas": 409
+    },
+    {
+     "delta": -0.0181,
+     "edad": 8,
+     "vueltas": 385
+    },
+    {
+     "delta": 0.0239,
+     "edad": 9,
+     "vueltas": 402
+    },
+    {
+     "delta": 0.0636,
+     "edad": 10,
+     "vueltas": 423
+    },
+    {
+     "delta": 0.1031,
+     "edad": 11,
+     "vueltas": 396
+    },
+    {
+     "delta": 0.1195,
+     "edad": 12,
+     "vueltas": 385
+    },
+    {
+     "delta": 0.1125,
+     "edad": 13,
+     "vueltas": 367
+    },
+    {
+     "delta": 0.0574,
+     "edad": 14,
+     "vueltas": 345
+    },
+    {
+     "delta": 0.0867,
+     "edad": 15,
+     "vueltas": 323
+    },
+    {
+     "delta": 0.0644,
+     "edad": 16,
+     "vueltas": 290
+    },
+    {
+     "delta": 0.0437,
+     "edad": 17,
+     "vueltas": 262
+    },
+    {
+     "delta": 0.0655,
+     "edad": 18,
+     "vueltas": 249
+    },
+    {
+     "delta": 0.0647,
+     "edad": 19,
+     "vueltas": 232
+    },
+    {
+     "delta": 0.0116,
+     "edad": 20,
+     "vueltas": 215
+    },
+    {
+     "delta": 0.0225,
+     "edad": 21,
+     "vueltas": 194
+    },
+    {
+     "delta": 0.0538,
+     "edad": 22,
+     "vueltas": 181
+    },
+    {
+     "delta": 0.0196,
+     "edad": 23,
+     "vueltas": 162
+    },
+    {
+     "delta": -0.0299,
+     "edad": 24,
+     "vueltas": 139
+    },
+    {
+     "delta": -0.0632,
+     "edad": 25,
+     "vueltas": 123
+    },
+    {
+     "delta": -0.1202,
+     "edad": 26,
+     "vueltas": 112
+    },
+    {
+     "delta": -0.126,
+     "edad": 27,
+     "vueltas": 98
+    },
+    {
+     "delta": -0.1439,
+     "edad": 28,
+     "vueltas": 93
+    },
+    {
+     "delta": -0.1198,
+     "edad": 29,
+     "vueltas": 67
+    },
+    {
+     "delta": -0.1842,
+     "edad": 30,
+     "vueltas": 58
+    },
+    {
+     "delta": -0.1213,
+     "edad": 31,
+     "vueltas": 51
+    },
+    {
+     "delta": -0.0945,
+     "edad": 32,
+     "vueltas": 40
+    },
+    {
+     "delta": -0.1126,
+     "edad": 33,
+     "vueltas": 34
+    },
+    {
+     "delta": -0.0838,
+     "edad": 34,
+     "vueltas": 31
+    }
+   ],
+   "por_temporada": [
+    {
+     "carreras": 19,
+     "error": 0.0028,
+     "intervalo": [
+      0.027,
+      0.038
+     ],
+     "pendiente_neta": 0.0322,
+     "pilotos": 22,
+     "stints": 110,
+     "vueltas": 1209,
+     "year": 2024
+    },
+    {
+     "carreras": 15,
+     "error": 0.0015,
+     "intervalo": [
+      0.014,
+      0.02
+     ],
+     "pendiente_neta": 0.0168,
+     "pilotos": 21,
+     "stints": 179,
+     "vueltas": 2316,
+     "year": 2025
+    },
+    {
+     "carreras": 21,
+     "error": 0.0016,
+     "intervalo": [
+      -0.019,
+      -0.012
+     ],
+     "pendiente_neta": -0.0155,
+     "pilotos": 25,
+     "stints": 332,
+     "vueltas": 4596,
+     "year": 2026
+    }
+   ],
+   "total": {
+    "carreras": 55,
+    "error": 0.0011,
+    "intervalo": [
+     -0.006,
+     -0.002
+    ],
+    "pendiente_neta": -0.0041,
+    "pilotos": 31,
+    "stints": 621,
+    "vueltas": 8121
+   }
+  }
+ }
+}

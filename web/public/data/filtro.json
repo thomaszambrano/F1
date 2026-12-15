@@ -1,0 +1,122 @@
+{
+ "conjuntos": [
+  {
+   "carreras": 48,
+   "limpias_nuevo": 36813,
+   "limpias_viejo": 39030,
+   "nombre": "eleccion",
+   "por_compuesto": [
+    {
+     "compuesto": "SOFT",
+     "de": 21,
+     "desacuerdo_nuevo": 0.0314,
+     "desacuerdo_viejo": 0.0458,
+     "gana": 15,
+     "p": 0.0784
+    },
+    {
+     "compuesto": "MEDIUM",
+     "de": 42,
+     "desacuerdo_nuevo": 0.0112,
+     "desacuerdo_viejo": 0.0136,
+     "gana": 34,
+     "p": 0.0001
+    },
+    {
+     "compuesto": "HARD",
+     "de": 37,
+     "desacuerdo_nuevo": 0.0077,
+     "desacuerdo_viejo": 0.0099,
+     "gana": 31,
+     "p": 0.0
+    }
+   ],
+   "titulo": "Elección del umbral (2024-2025)",
+   "vueltas": 52894,
+   "years": [
+    2024,
+    2025
+   ]
+  },
+  {
+   "carreras": 23,
+   "limpias_nuevo": 17309,
+   "limpias_viejo": 18864,
+   "nombre": "confirmacion",
+   "por_compuesto": [
+    {
+     "compuesto": "SOFT",
+     "de": 17,
+     "desacuerdo_nuevo": 0.0174,
+     "desacuerdo_viejo": 0.02,
+     "gana": 11,
+     "p": 0.3323
+    },
+    {
+     "compuesto": "MEDIUM",
+     "de": 22,
+     "desacuerdo_nuevo": 0.013,
+     "desacuerdo_viejo": 0.0161,
+     "gana": 14,
+     "p": 0.2863
+    },
+    {
+     "compuesto": "HARD",
+     "de": 16,
+     "desacuerdo_nuevo": 0.0085,
+     "desacuerdo_viejo": 0.0131,
+     "gana": 15,
+     "p": 0.0005
+    }
+   ],
+   "titulo": "Confirmación (2026, no participó en elegir)",
+   "vueltas": 26907,
+   "years": [
+    2026
+   ]
+  },
+  {
+   "carreras": 71,
+   "limpias_nuevo": 54122,
+   "limpias_viejo": 57894,
+   "nombre": "todas",
+   "por_compuesto": [
+    {
+     "compuesto": "SOFT",
+     "de": 38,
+     "desacuerdo_nuevo": 0.0303,
+     "desacuerdo_viejo": 0.039,
+     "gana": 26,
+     "p": 0.0336
+    },
+    {
+     "compuesto": "MEDIUM",
+     "de": 64,
+     "desacuerdo_nuevo": 0.0119,
+     "desacuerdo_viejo": 0.0143,
+     "gana": 49,
+     "p": 0.0
+    },
+    {
+     "compuesto": "HARD",
+     "de": 53,
+     "desacuerdo_nuevo": 0.0078,
+     "desacuerdo_viejo": 0.0107,
+     "gana": 44,
+     "p": 0.0
+    }
+   ],
+   "titulo": "Las tres temporadas",
+   "vueltas": 79801,
+   "years": [
+    2024,
+    2025,
+    2026
+   ]
+  }
+ ],
+ "juez": "Concordancia entre dos mitades al azar de la parrilla. Recortar vueltas stint por stint no puede fabricar acuerdo entre carros distintos.",
+ "particiones": 20,
+ "regla_nueva": "mediana del propio stint + 1%",
+ "regla_vieja": "107 % del mejor tiempo del piloto en toda la carrera"
+}
