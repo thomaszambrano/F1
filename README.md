@@ -96,22 +96,27 @@ Silverstone 2024 eso descarta 31 de 45 paradas.
 
 ### Lo que pasa cuando al modelo se le esconde una carrera
 
-Dejando **cada una de las 66 carreras afuera** del entrenamiento que la predice, el resultado
-incomoda: **el promedio del calendario no le gana a suponer que el neumático no se degrada.**
+Dejando **cada una de las 68 carreras afuera** del entrenamiento que la predice, el resultado
+incomoda: **ningún modelo le gana a suponer que el neumático no se degrada.**
 
 | Compuesto | Carreras | Sin degradación | Promedio del calendario | Historia del circuito |
 |---|---|---|---|---|
-| SOFT | 39 | 0,0334 | 0,0358 | **0,0151** |
-| MEDIUM | 64 | 0,0246 | 0,0249 | **0,0238** |
-| HARD | 58 | 0,0239 | 0,0245 | **0,0207** |
+| SOFT | 37 | 0,0186 | 0,0173 | **0,0124** |
+| MEDIUM | 64 | **0,0180** | 0,0194 | 0,0193 |
+| HARD | 58 | **0,0183** | 0,0186 | 0,0191 |
 
 Error mediano de la pendiente predicha, en segundos por vuelta. La pendiente agrupada de todas
-las demás carreras gana **8 de 64** en MEDIUM (prueba de signo pareada, p = 1,0): predecir con
-ella es predecir con cero haciendo más ruido. Las otras ediciones del mismo circuito sí
-informan —36 de 55 en HARD, p = 0,030— y encoger ese número hacia el promedio del calendario
-**empeora** la predicción, porque la dispersión entre circuitos (τ = 0,027 a 0,038 s/vuelta) es
-varias veces el promedio que se querría imponer. Es el I² de 97,7 % de la sección anterior,
-medido otra vez y por fuera de muestra.
+las demás carreras gana **30 de 64** en MEDIUM (prueba de signo pareada, p = 0,708): predecir con
+ella es predecir con cero haciendo más ruido.
+
+Esta tabla tenía otras cifras hasta que se cambió el filtro de vueltas lentas, y el cambio se
+llevó por delante la única conclusión significativa que había: las otras ediciones del mismo
+circuito parecían informar —36 de 55 en HARD, p = 0,030— y hoy quedan en **32 de 55** (p = 0,281).
+No es el filtro nuevo escondiendo la señal: el piso de ruido de cada carrera bajó de 0,0033 a
+0,0022 s/vuelta, o sea que cada carrera quedó **mejor** medida, y con mejor medición la ventaja no
+apareció. Lo que sigue en pie es que la dispersión entre circuitos (τ = 0,0215 a 0,0318 s/vuelta)
+es varias veces el promedio que se les querría imponer, el mismo I² de la sección anterior medido
+por fuera de muestra.
 
 Y una cosa que quedó demostrada de paso: dentro de un stint, la edad del neumático y las vueltas
 que faltan son **colineales exactas** (su suma es constante; verificado a cero de máquina sobre
@@ -171,7 +176,7 @@ está en [`CLAUDE.md`](CLAUDE.md), que Claude Code lee automáticamente al abrir
 
 ### Qué revisa la CI
 
-`uv run pytest`: **147 pruebas en 1 s, ninguna toca la red** (un arreglo de pytest revienta
+`uv run pytest`: **161 pruebas en 2 s, ninguna toca la red** (un arreglo de pytest revienta
 cualquier intento de salir a OpenF1, cuyo tope real son 24 peticiones por minuto).
 
 | Suite | Qué protege |
@@ -191,17 +196,19 @@ que dicen los datos, no que la metodología sea la adecuada.
 
 ## Qué falta
 
-Las temporadas **2024, 2025 y 2026** están completas (71 carreras, 79.801 vueltas, 57.894
-limpias) y la caché vive en Redis en RAM, así que la segunda corrida de cualquier carrera no le
+Las temporadas **2024, 2025 y 2026** están completas (71 carreras, 79.801 vueltas, **54.122
+limpias**) y la caché vive en Redis en RAM, así que la segunda corrida de cualquier carrera no le
 pide nada a OpenF1. La degradación multicarrera, el costo neto de parada, el contexto de
-tráfico y la validación dejando carreras afuera ya existen.
+tráfico y la validación dejando carreras afuera ya existen, y el filtro tosco del 107 % del mejor
+tiempo propio **ya salió**: lo reemplazó la mediana del propio stint, elegida midiendo solo
+2024-2025 y confirmada una vez contra 2026. Deja menos vueltas limpias que el filtro viejo, no
+más.
 
 Por orden, lo que falta: una **covariable de evolución de pista** (ritmo del líder vuelta a
 vuelta, o temperatura) para separar el combustible de la pista que se engoma —es lo único que
-cerraría el `NO VALIDADA`—, reemplazar el filtro tosco del 107 % por mediana del stint más
-bandera de tráfico, y medir cuánto se degrada la transferencia entre ediciones de un circuito al
-cruzar el **cambio de reglamento de 2026**, que es de dónde sale hoy la única predicción que
-funciona.
+cerraría el `NO VALIDADA`—, la **bandera de tráfico** en la tabla de vueltas, que era la otra
+mitad del cambio de filtro y sigue sin hacerse, y medir cuánto se degrada la transferencia entre
+ediciones de un circuito al cruzar el **cambio de reglamento de 2026**.
 
 En paralelo corre una segunda pista: montar estas mismas 9 herramientas MCP bajo un runtime de
 pesos abiertos (BeeAI + Granite 4) y comparar costo y fidelidad contra Claude con el mismo set

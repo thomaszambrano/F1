@@ -56,7 +56,21 @@ ENDPOINTS = {
 }
 
 MAX_FILAS = 200          # filas crudas que el agente puede "leer" de una vez
-UMBRAL_RITMO = 1.07      # vuelta más lenta que 107% del mejor ritmo del piloto = no sirve para medir desgaste
+# Una vuelta se descarta si pasa de la MEDIANA DE SU PROPIO STINT por más de este tanto.
+# Antes la regla era 107 % del mejor tiempo del piloto en TODA la carrera, y comparar contra
+# el mejor de la carrera es comparar contra otra carrera: en una de piso mojado al principio
+# y seco después, o con un safety car temprano, el mejor propio se fija en condiciones que no
+# son las de la vuelta que se juzga. La mediana del propio stint es la referencia local.
+# El 1 % se eligió midiendo SOLO 2024 y 2025 y se confirmó una vez contra 2026 (etapa 8b):
+# partiendo los pilotos de cada carrera en dos mitades al azar, las dos mitades concuerdan
+# mejor con esta regla que con la del 107 % —en HARD 2026, 15 de 16 carreras, p = 0,0005—.
+# No le corta la cola al stint: de los 6.121 cortes, el 34,8 % cae en el tercio final del stint
+# contra el 33,4 % de las 59.723 vueltas evaluables, y la posición mediana de un corte es 0,44
+# del stint contra 0,50 de todas. Comparar edades crudas engaña —las cortadas tienen edad
+# mediana más alta porque los stints largos aportan casi todos los cortes y casi todas las
+# vueltas viejas—; la posición dentro del propio stint es la comparación que corresponde.
+EXCESO_DE_RITMO = 0.01
+MIN_VUELTAS_PARA_MEDIANA = 5   # con menos vueltas el stint no tiene mediana que valga
 MIN_VUELTAS_COMPUESTO = 5  # vueltas mínimas de un piloto con un compuesto para estimarle una pendiente
 
 # La caché vive en Redis (ver cache.py): sobrevive entre corridas del agente, que es lo que
@@ -437,7 +451,30 @@ def _vueltas_neutralizadas(control: list[dict[str, Any]], ultima_vuelta: int) ->
     return {v for v in sucias if 1 <= v <= ultima_vuelta}
 
 
-async def _construir_vueltas(session_key: int, umbral: float) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _marcar_lentas_para_su_stint(filas: list[dict[str, Any]], exceso: float) -> None:
+    """Descarta la vuelta que pasa de la mediana de su propio stint por más de 'exceso'.
+
+    Función pura y sin red, a propósito: la aplica _construir_vueltas sobre datos de OpenF1
+    y el mismo código la vuelve a aplicar sobre los CSV de temporada ya versionados
+    (scripts/refiltrar_temporadas.py), así que no hay dos reglas que se puedan desalinear.
+
+    Solo mira vueltas que ya pasaron los otros filtros: una vuelta de entrada a boxes no
+    tiene por qué corromper la mediana con la que se juzga a sus vecinas.
+    """
+    stints: dict[tuple, list[dict[str, Any]]] = {}
+    for f in filas:
+        if f["limpia"] and f.get("stint_number") is not None and f.get("lap_duration"):
+            stints.setdefault((f["driver_number"], f["stint_number"]), []).append(f)
+    for grupo in stints.values():
+        if len(grupo) < MIN_VUELTAS_PARA_MEDIANA:
+            continue
+        tope = statistics.median(g["lap_duration"] for g in grupo) * (1 + exceso)
+        for g in grupo:
+            if g["lap_duration"] > tope:
+                g["limpia"], g["motivo_exclusion"] = False, "lenta_para_su_stint"
+
+
+async def _construir_vueltas(session_key: int, exceso: float) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Cruza laps + stints + pit + drivers + race_control y marca cada vuelta como limpia o no."""
     sesiones = await _pedir("sessions", f"session_key={session_key}")
     if not sesiones:
@@ -514,17 +551,10 @@ async def _construir_vueltas(session_key: int, umbral: float) -> tuple[dict[str,
             }
         )
 
-    # Ritmo atípico: se mide contra el mejor tiempo del propio piloto entre sus vueltas ya válidas.
-    mejor: dict[Any, float] = {}
-    for f in filas:
-        if f["limpia"]:
-            mejor[f["driver_number"]] = min(mejor.get(f["driver_number"], 1e9), f["lap_duration"])
-    for f in filas:
-        if f["limpia"] and f["lap_duration"] > mejor[f["driver_number"]] * umbral:
-            f["limpia"], f["motivo_exclusion"] = False, "ritmo_atipico"
+    _marcar_lentas_para_su_stint(filas, exceso)
 
     sesion["ultima_vuelta"] = ultima_vuelta
-    sesion["umbral_ritmo"] = umbral
+    sesion["exceso_de_ritmo"] = exceso
     sesion["paradas"] = paradas
     sesion["neutralizadas"] = sorted(neutralizadas)
     return sesion, filas
@@ -686,14 +716,16 @@ async def exportar_openf1_csv(args: dict[str, Any]) -> dict[str, Any]:
     "vueltas limpias por compuesto, costo de las paradas y clima. Es el paso previo "
     "obligatorio para medir degradación. Motivos de exclusión: sin_tiempo, "
     "vuelta_1_arrancada_parada, salida_de_pits, entrada_a_pits, "
-    "neutralizada_sc_o_bandera, sin_compuesto_en_stints, ritmo_atipico (más lenta que "
-    "umbral_ritmo veces el mejor tiempo del propio piloto).",
+    "neutralizada_sc_o_bandera, sin_compuesto_en_stints, lenta_para_su_stint (pasa de la "
+    "mediana de su propio stint por más de exceso_de_ritmo; la referencia es el propio "
+    "stint y no el mejor tiempo de la carrera, que en una carrera mixta se fija en "
+    "condiciones distintas a las de la vuelta que se juzga).",
     {
         "type": "object",
         "properties": {
             "session_key": {"type": "integer", "description": "De buscar_sesiones"},
             "nombre_archivo": {"type": "string", "description": "CSV de salida sin extensión (por defecto f1_<circuito>_<año>_vueltas)"},
-            "umbral_ritmo": {"type": "number", "minimum": 1.0, "maximum": 1.5, "description": "Tolerancia de ritmo, por defecto 1.07 (=107% del mejor tiempo del piloto)"},
+            "exceso_de_ritmo": {"type": "number", "minimum": 0.002, "maximum": 0.1, "description": "Cuánto puede pasarse una vuelta de la mediana de SU PROPIO stint antes de descartarla, en tanto por uno. Por defecto 0.01 (=1%, unos 0,9 s en una vuelta de 90 s)"},
         },
         "required": ["session_key"],
     },
@@ -701,8 +733,8 @@ async def exportar_openf1_csv(args: dict[str, Any]) -> dict[str, Any]:
 )
 async def tabla_vueltas(args: dict[str, Any]) -> dict[str, Any]:
     try:
-        umbral = float(args.get("umbral_ritmo") or UMBRAL_RITMO)
-        sesion, filas = await _construir_vueltas(int(args["session_key"]), umbral)
+        exceso = float(args.get("exceso_de_ritmo") or EXCESO_DE_RITMO)
+        sesion, filas = await _construir_vueltas(int(args["session_key"]), exceso)
     except (KeyError, TypeError, ValueError):
         return error("session_key debe ser un número entero (búscalo con buscar_sesiones).")
     except ErrorDatos as e:
@@ -772,7 +804,7 @@ async def tabla_vueltas(args: dict[str, Any]) -> dict[str, Any]:
                 "pilotos_sin_vuelta_limpia": sorted(
                     {f["piloto"] for f in filas} - {f["piloto"] for f in limpias}
                 ),
-                "umbral_ritmo_aplicado": umbral,
+                "exceso_de_ritmo_aplicado": exceso,
             },
             "excluidas_por_motivo": dict(sorted(motivos.items(), key=lambda kv: -kv[1])),
             "por_compuesto": por_compuesto,
@@ -818,7 +850,7 @@ async def tabla_vueltas(args: dict[str, Any]) -> dict[str, Any]:
     "degradación.\n"
     "Más: la pendiente de cada piloto por separado y su mediana; la mediana de tiempo por cada "
     "edad de neumático; 'diagnostico_por_stint' (control interno, mezcla neumático y "
-    "combustible a propósito: NO es una cifra de degradación); y 'sesgo_ritmo_atipico', que "
+    "combustible a propósito: NO es una cifra de degradación); y 'sesgo_lentas_para_su_stint', que "
     "cuantifica cuántas vueltas lentas excluyó el filtro y a qué edad de neumático estaban. "
     "Guarda un CSV con la pendiente y el ritmo base de cada piloto.\n"
     "OJO: esto NO es desgaste físico medido, es pérdida de ritmo por edad del neumático, que es "
@@ -829,7 +861,7 @@ async def tabla_vueltas(args: dict[str, Any]) -> dict[str, Any]:
         "type": "object",
         "properties": {
             "session_key": {"type": "integer", "description": "De buscar_sesiones"},
-            "umbral_ritmo": {"type": "number", "minimum": 1.0, "maximum": 1.5, "description": "El mismo que usaste en tabla_vueltas (por defecto 1.07)"},
+            "exceso_de_ritmo": {"type": "number", "minimum": 0.002, "maximum": 0.1, "description": "El mismo que usaste en tabla_vueltas (por defecto 0.01)"},
             "min_vueltas": {"type": "integer", "minimum": 3, "maximum": 30, "description": "Vueltas mínimas por piloto y compuesto para estimarle pendiente (por defecto 5)"},
             "nombre_archivo": {"type": "string", "description": "CSV de salida sin extensión"},
         },
@@ -839,9 +871,9 @@ async def tabla_vueltas(args: dict[str, Any]) -> dict[str, Any]:
 )
 async def degradacion_por_compuesto(args: dict[str, Any]) -> dict[str, Any]:
     try:
-        umbral = float(args.get("umbral_ritmo") or UMBRAL_RITMO)
+        exceso = float(args.get("exceso_de_ritmo") or EXCESO_DE_RITMO)
         minimo = int(args.get("min_vueltas") or MIN_VUELTAS_COMPUESTO)
-        sesion, filas = await _construir_vueltas(int(args["session_key"]), umbral)
+        sesion, filas = await _construir_vueltas(int(args["session_key"]), exceso)
     except (KeyError, TypeError, ValueError):
         return error("session_key debe ser un número entero (búscalo con buscar_sesiones).")
     except ErrorDatos as e:
@@ -1024,14 +1056,19 @@ async def degradacion_por_compuesto(args: dict[str, Any]) -> dict[str, Any]:
         }
 
     duraciones = [p.get("lane_duration") for p in sesion["paradas"] if isinstance(p.get("lane_duration"), (int, float))]
-    # El filtro ritmo_atipico excluye vueltas POR SER LENTAS, que es justo la señal de un
+    # El filtro lenta_para_su_stint excluye vueltas POR SER LENTAS, que es justo la señal de un
     # neumático acabado: es selección sobre la variable dependiente. Aquí no se cambia el filtro,
-    # se mide su sesgo para poder declararlo.
+    # se mide su sesgo para poder declararlo. Medido sobre las tres temporadas, la regla no
+    # carga contra el final del stint —34,8 % de los cortes en el tercio final contra 33,4 % de
+    # las vueltas evaluables—, pero eso es un promedio: en una carrera suelta puede no serlo.
+    # Ojo con este campo: compara EDADES crudas, y la edad está confundida con el largo del
+    # stint. Que las cortadas salgan más viejas no prueba sesgo; lo que lo probaría es que se
+    # concentraran al final de su propio stint, y no lo hacen.
     edades_limpias = sorted(f["edad_neumatico"] for f in limpias)
     atipicas = [
         f["edad_neumatico"]
         for f in filas
-        if f["motivo_exclusion"] == "ritmo_atipico" and isinstance(f["edad_neumatico"], int)
+        if f["motivo_exclusion"] == "lenta_para_su_stint" and isinstance(f["edad_neumatico"], int)
     ]
     corte_q3 = statistics.quantiles(edades_limpias, n=4)[2] if len(edades_limpias) >= 4 else None
     sesgo_filtro = {
@@ -1074,7 +1111,7 @@ async def degradacion_por_compuesto(args: dict[str, Any]) -> dict[str, Any]:
             "metodo": {
                 "unidad": "segundos de tiempo de vuelta por cada vuelta de edad del neumático",
                 "vueltas_usadas": len(limpias),
-                "umbral_ritmo": umbral,
+                "exceso_de_ritmo": exceso,
                 "min_vueltas_por_piloto": minimo,
                 "modelo": "tiempo_de_vuelta = intercepto_del_piloto + b1 * edad_neumatico + "
                           "b2 * vueltas_restantes. b1 es la degradación; el intercepto por piloto "
@@ -1090,7 +1127,7 @@ async def degradacion_por_compuesto(args: dict[str, Any]) -> dict[str, Any]:
                                                  "habrá que agruparlo por stint.",
                 "advertencia": "Pérdida de ritmo, no desgaste físico. Una sola carrera y un solo circuito no generalizan.",
             },
-            "sesgo_ritmo_atipico": sesgo_filtro,
+            "sesgo_lentas_para_su_stint": sesgo_filtro,
             "por_compuesto": resultado,
             "costo_de_parar": {
                 "mediana_lane_duration_seg": _redondear(mediana_parada) if mediana_parada else None,
@@ -1230,7 +1267,7 @@ def _fila_compacta(fila: dict[str, Any]) -> dict[str, Any]:
             },
             "year": {"type": "integer", "description": "Alternativa a session_keys: la temporada completa, ej. 2024"},
             "tipo": {"type": "string", "description": "Con 'year': session_name, 'Race' por defecto"},
-            "umbral_ritmo": {"type": "number", "minimum": 1.0, "maximum": 1.5, "description": "El mismo de tabla_vueltas (1.07 por defecto)"},
+            "exceso_de_ritmo": {"type": "number", "minimum": 0.002, "maximum": 0.1, "description": "El mismo de tabla_vueltas (0.01 por defecto)"},
             "min_vueltas_carrera": {"type": "integer", "minimum": 10, "maximum": 200, "description": "Vueltas limpias mínimas de un compuesto en una carrera para darle pendiente propia (30 por defecto)"},
             "max_carreras": {"type": "integer", "minimum": 2, "description": "Tope de carreras, para probar sin bajar la temporada entera"},
             "detalle_por_carrera": {"type": "boolean", "description": "Todas las columnas en 'por_carrera' en vez del resumen. Con más de 8 carreras el resultado se recorta: usa el CSV (por defecto no)"},
@@ -1240,7 +1277,7 @@ def _fila_compacta(fila: dict[str, Any]) -> dict[str, Any]:
     annotations=ESCRIBE,
 )
 async def degradacion_multicarrera(args: dict[str, Any]) -> dict[str, Any]:
-    umbral = float(args.get("umbral_ritmo") or UMBRAL_RITMO)
+    exceso = float(args.get("exceso_de_ritmo") or EXCESO_DE_RITMO)
     minimo_carrera = int(args.get("min_vueltas_carrera") or 30)
     completo = bool(args.get("detalle_por_carrera"))
     tope = int(args.get("max_carreras") or 0)
@@ -1276,7 +1313,7 @@ async def degradacion_multicarrera(args: dict[str, Any]) -> dict[str, Any]:
     for posicion, clave in enumerate(claves, start=1):
         print(f"[multicarrera] {posicion}/{len(claves)} session_key={clave} ...", file=sys.stderr, flush=True)
         try:
-            sesion, filas = await _construir_vueltas(clave, umbral)
+            sesion, filas = await _construir_vueltas(clave, exceso)
         except ErrorDatos as e:
             saltadas.append({"session_key": clave, "motivo": str(e)[:160]})
             continue
@@ -1556,7 +1593,7 @@ COLUMNAS_INDICE_TEMPORADA = [
         "properties": {
             "year": {"type": "integer", "description": "Temporada, ej. 2024 (OpenF1 gratuito: desde 2023)"},
             "tipo": {"type": "string", "description": "session_name: 'Race' (por defecto) o 'Sprint'"},
-            "umbral_ritmo": {"type": "number", "minimum": 1.0, "maximum": 1.5, "description": "Tolerancia de ritmo, por defecto 1.07"},
+            "exceso_de_ritmo": {"type": "number", "minimum": 0.002, "maximum": 0.1, "description": "Tolerancia de ritmo, por defecto 0.01"},
             "max_carreras": {"type": "integer", "minimum": 1, "description": "Tope de carreras a procesar (para probar sin bajar la temporada entera)"},
             "desde": {"type": "integer", "minimum": 1, "description": "Empezar en la carrera N del calendario (1 = la primera)"},
             "csv_por_carrera": {"type": "boolean", "description": "Además del CSV de la temporada, uno por carrera (por defecto no)"},
@@ -1571,7 +1608,7 @@ async def construir_temporada(args: dict[str, Any]) -> dict[str, Any]:
         year = int(args["year"])
     except (KeyError, TypeError, ValueError):
         return error("year debe ser un número entero, ej. 2024 (OpenF1 gratuito tiene de 2023 en adelante).")
-    umbral = float(args.get("umbral_ritmo") or UMBRAL_RITMO)
+    exceso = float(args.get("exceso_de_ritmo") or EXCESO_DE_RITMO)
     tipo = str(args.get("tipo") or "Race").strip()
     desde = max(1, int(args.get("desde") or 1))
     tope = int(args.get("max_carreras") or 0)
@@ -1602,7 +1639,7 @@ async def construir_temporada(args: dict[str, Any]) -> dict[str, Any]:
         etiqueta = f"{s.get('circuit_short_name') or s.get('location')} ({str(s.get('date_start'))[:10]})"
         print(f"[temporada] {posicion}/{len(sesiones)} {etiqueta} …", file=sys.stderr, flush=True)
         try:
-            sesion, filas = await _construir_vueltas(int(clave), umbral)
+            sesion, filas = await _construir_vueltas(int(clave), exceso)
         except (ErrorDatos, TypeError, ValueError) as e:
             saltadas.append({"session_key": clave, "carrera": etiqueta, "motivo": str(e)[:200]})
             continue
@@ -1726,7 +1763,7 @@ async def construir_temporada(args: dict[str, Any]) -> dict[str, Any]:
                 "carreras_en_el_calendario": len(sesiones),
                 "carreras_procesadas": len(indice),
                 "rango": f"{indice[0]['circuito']} → {indice[-1]['circuito']}",
-                "umbral_ritmo_aplicado": umbral,
+                "exceso_de_ritmo_aplicado": exceso,
             },
             "totales": {
                 "vueltas_totales": len(todas),
@@ -1844,7 +1881,7 @@ def _resumen_distribucion(valores: list[float]) -> dict[str, Any]:
         "type": "object",
         "properties": {
             "session_key": {"type": "integer", "description": "La carrera (de buscar_sesiones)"},
-            "umbral_ritmo": {"type": "number", "minimum": 1.0, "maximum": 1.5, "description": "El mismo de tabla_vueltas (1.07 por defecto): define qué vuelta cuenta como referencia limpia"},
+            "exceso_de_ritmo": {"type": "number", "minimum": 0.002, "maximum": 0.1, "description": "El mismo de tabla_vueltas (0.01 por defecto): define qué vuelta cuenta como referencia limpia"},
             "umbral_neutralizacion": {"type": "number", "minimum": 1.0, "maximum": 2.0, "description": "Cuánto más lento que lo normal tiene que ir el campo para contar como neutralización de verdad (1.15 por defecto)"},
             "marcar_trafico": {"type": "boolean", "description": "Cruza 'intervals' para medir el gap al carro de adelante en la vuelta previa, la de salida y la de calentamiento. Cuesta una petición extra de ~25.000 filas por carrera: pídelo solo si vas a usar el tráfico"},
             "nombre_archivo": {"type": "string", "description": "CSV de salida sin extensión"},
@@ -1854,10 +1891,10 @@ def _resumen_distribucion(valores: list[float]) -> dict[str, Any]:
     annotations=ESCRIBE,
 )
 async def costo_neto_de_parada(args: dict[str, Any]) -> dict[str, Any]:
-    umbral = float(args.get("umbral_ritmo") or UMBRAL_RITMO)
+    exceso = float(args.get("exceso_de_ritmo") or EXCESO_DE_RITMO)
     umbral_neutro = float(args.get("umbral_neutralizacion") or 1.15)
     try:
-        sesion, filas = await _construir_vueltas(int(args["session_key"]), umbral)
+        sesion, filas = await _construir_vueltas(int(args["session_key"]), exceso)
     except (ErrorDatos, TypeError, ValueError) as e:
         return error(str(e))
 
@@ -1904,9 +1941,11 @@ async def costo_neto_de_parada(args: dict[str, Any]) -> dict[str, Any]:
     def gap_de(numero: Any, numero_vuelta: int) -> float | None:
         valor = gap_por_vuelta.get((numero, numero_vuelta))
         return _redondear(valor, 2) if valor is not None else None
-    # Para la REFERENCIA no sirve el filtro 'limpia' de tabla_vueltas: su regla de ritmo
-    # atípico (107 % del mejor propio) borra casi todas las vueltas de una carrera mixta y
-    # deja stints sin referencia —en Silverstone 2024 dejaba 1 parada de 45 calculable—.
+    # Para la REFERENCIA sigue sin servir el filtro 'limpia' de tabla_vueltas, aunque en la
+    # etapa 8b haya dejado de ser el 107 % del mejor de la carrera: la regla nueva descarta la
+    # vuelta que pasa de la mediana de su propio stint, y la referencia de una parada necesita
+    # justo las vueltas de alrededor, lentas incluidas, o el stint se queda sin con qué
+    # comparar —en Silverstone 2024, con el filtro viejo, dejaba 1 parada de 45 calculable—.
     # Aquí la regla es otra: vale cualquier vuelta cronometrada del mismo stint que no sea
     # de entrada, de salida, la primera, ni una vuelta en que el campo iba frenado.
     utilizables_de: dict[Any, list[dict[str, Any]]] = {}
@@ -2099,7 +2138,7 @@ async def costo_neto_de_parada(args: dict[str, Any]) -> dict[str, Any]:
         return error(
             f"Ninguna de las {len(detalle)} paradas de la sesión {sesion.get('session_key')} tiene "
             "referencia utilizable. Revisa si la carrera tuvo bandera roja o si "
-            f"'umbral_ritmo' ({umbral}) está dejando fuera demasiadas vueltas."
+            f"'exceso_de_ritmo' ({exceso}) está dejando fuera demasiadas vueltas."
         )
 
     normales = [d for d in utiles if not d["bajo_neutralizacion"]]
@@ -2284,8 +2323,10 @@ def _vueltas_de_csv(rutas: list[Path]) -> list[dict[str, Any]]:
     """Lee vueltas limpias de los CSV de temporada ya construidos. No toca la red.
 
     Volver a pedirle 71 carreras a OpenF1 para validar es gastar la cuota en datos que ya
-    están en el repo. El filtro de ritmo (UMBRAL_RITMO) quedó aplicado cuando se construyó
+    están en el repo. El filtro de ritmo (EXCESO_DE_RITMO) quedó aplicado cuando se construyó
     el CSV: validar sobre otro umbral exige reconstruir la temporada, no releer el archivo.
+    Reaplicarlo no necesita red —scripts/refiltrar_temporadas.py lo hace sobre el CSV— porque
+    la regla solo mira el tiempo, el stint y la edad, y las tres columnas están guardadas.
     """
     filas: list[dict[str, Any]] = []
     for ruta in rutas:
