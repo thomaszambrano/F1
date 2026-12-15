@@ -1,24 +1,24 @@
 ﻿orden,session_key,year,fecha,pais,circuito,location,tipo,vueltas_de_carrera,vueltas_totales,vueltas_limpias,porcentaje_limpias,pilotos,paradas,mediana_lane_duration_seg,compuestos,lluvia,nota
-1,11234,2026,2026-03-08,Australia,Melbourne,Melbourne,Race,58,1008,725,71.9,22,26,19.011,HARD:432|MEDIUM:192|SOFT:101,False,13 vueltas neutralizadas
-2,11245,2026,2026-03-15,China,Shanghai,Shanghai,Race,56,924,652,70.6,20,19,23.39,HARD:513|MEDIUM:127|SOFT:12,False,15 vueltas neutralizadas
-3,11253,2026,2026-03-29,Japan,Suzuka,Suzuka,Race,53,1108,906,81.8,22,29,24.3,HARD:476|MEDIUM:430,False,
-4,11280,2026,2026-05-03,United States,Miami,Miami Gardens,Race,57,1042,724,69.5,22,22,23.127,HARD:402|MEDIUM:274|SOFT:48,True,"lluvia, 15 vueltas neutralizadas"
-5,11291,2026,2026-05-24,Canada,Montreal,Montréal,Race,68,1212,683,56.4,22,34,25.4,MEDIUM:367|SOFT:271|HARD:45,False,"cobertura baja, 25 vueltas neutralizadas"
-6,11299,2026,2026-06-07,Monaco,Monte Carlo,Monte Carlo,Race,78,1452,1025,70.6,22,86,25.138,MEDIUM:582|HARD:308|SOFT:135,False,21 vueltas neutralizadas
-7,11307,2026,2026-06-14,Spain,Catalunya,Barcelona,Race,66,1241,949,76.5,22,48,22.737,HARD:605|MEDIUM:232|SOFT:112,False,
-8,11315,2026,2026-06-28,Austria,Spielberg,Spielberg,Race,71,1342,1086,80.9,22,41,21.561,HARD:501|MEDIUM:466|SOFT:119,False,
-9,11326,2026,2026-07-05,United Kingdom,Silverstone,Silverstone,Race,52,1114,764,68.6,22,51,29.584,MEDIUM:411|HARD:339|SOFT:14,False,13 vueltas neutralizadas
-10,11334,2026,2026-07-19,Belgium,Spa-Francorchamps,Spa-Francorchamps,Race,45,875,600,68.6,22,28,24.736,HARD:451|MEDIUM:120|SOFT:29,False,12 vueltas neutralizadas
-11,11342,2026,2026-07-26,Hungary,Hungaroring,Budapest,Race,70,1432,1157,80.8,22,45,22.015,HARD:543|MEDIUM:340|SOFT:274,False,
-12,11353,2026,2026-08-23,Netherlands,Zandvoort,Zandvoort,Race,72,1372,1016,74.1,22,65,18.6,HARD:547|SOFT:290|MEDIUM:179,True,"lluvia, 14 vueltas neutralizadas"
-13,11361,2026,2026-09-06,Italy,Monza,Monza,Race,53,1055,428,40.6,22,30,1841.9,MEDIUM:205|HARD:199|SOFT:24,False,"cobertura baja, 30 vueltas neutralizadas"
-14,11369,2026,2026-09-13,Spain,Madring,Madrid,Race,57,1109,910,82.1,22,25,31.483,HARD:718|MEDIUM:130|SOFT:62,False,
-15,11377,2026,2026-09-26,Azerbaijan,Baku,Baku,Race,51,983,644,65.5,22,36,20.603,MEDIUM:334|SOFT:310,False,18 vueltas neutralizadas
-16,11731,2026,2026-10-04,Bahrain,Kuala Lumpur,Kuala Lumpur,Race,55,1145,545,47.6,22,73,28.277,SOFT:333|HARD:114|MEDIUM:98,True,"cobertura baja, lluvia, 24 vueltas neutralizadas"
-17,11388,2026,2026-10-11,Singapore,Singapore,Marina Bay,Race,62,1240,1010,81.5,22,25,24.372,SOFT:554|MEDIUM:456,False,
-18,11396,2026,2026-10-25,United States,Austin,Austin,Race,56,1166,873,74.9,22,32,24.227,HARD:403|SOFT:327|MEDIUM:143,False,11 vueltas neutralizadas
-19,11404,2026,2026-11-01,Mexico,Mexico City,Mexico City,Race,71,1369,816,59.6,22,67,27.943,SOFT:560|MEDIUM:255|UNKNOWN:1,False,"cobertura baja, 27 vueltas neutralizadas"
-20,11412,2026,2026-11-08,Brazil,Interlagos,São Paulo,Race,71,1437,716,49.8,22,58,24.46,SOFT:716,True,"cobertura baja, lluvia"
-21,11420,2026,2026-11-22,United States,Las Vegas,Las Vegas,Race,50,989,692,70.0,22,23,22.599,SOFT:413|MEDIUM:279,False,15 vueltas neutralizadas
-22,11428,2026,2026-11-29,Qatar,Lusail,Lusail,Race,58,1135,975,85.9,22,41,28.645,HARD:634|MEDIUM:341,False,
-23,11436,2026,2026-12-06,United Arab Emirates,Yas Marina Circuit,Yas Marina,Race,58,1157,968,83.7,22,36,22.007,SOFT:572|MEDIUM:378|HARD:18,False,
+1,11234,2026,2026-03-08,Australia,Melbourne,Melbourne,Race,58,1008,639,63.4,22,26,19.011,HARD:432|MEDIUM:192|SOFT:101,False,13 vueltas neutralizadas
+2,11245,2026,2026-03-15,China,Shanghai,Shanghai,Race,56,924,590,63.9,20,19,23.39,HARD:513|MEDIUM:127|SOFT:12,False,15 vueltas neutralizadas
+3,11253,2026,2026-03-29,Japan,Suzuka,Suzuka,Race,53,1108,852,76.9,22,29,24.3,HARD:476|MEDIUM:430,False,
+4,11280,2026,2026-05-03,United States,Miami,Miami Gardens,Race,57,1042,665,63.8,22,22,23.127,HARD:402|MEDIUM:274|SOFT:48,True,"lluvia, 15 vueltas neutralizadas"
+5,11291,2026,2026-05-24,Canada,Montreal,Montréal,Race,68,1212,565,46.6,22,34,25.4,MEDIUM:367|SOFT:271|HARD:45,False,"cobertura baja, 25 vueltas neutralizadas"
+6,11299,2026,2026-06-07,Monaco,Monte Carlo,Monte Carlo,Race,78,1452,830,57.2,22,86,25.138,MEDIUM:582|HARD:308|SOFT:135,False,21 vueltas neutralizadas
+7,11307,2026,2026-06-14,Spain,Catalunya,Barcelona,Race,66,1241,869,70.0,22,48,22.737,HARD:605|MEDIUM:232|SOFT:112,False,
+8,11315,2026,2026-06-28,Austria,Spielberg,Spielberg,Race,71,1342,969,72.2,22,41,21.561,HARD:501|MEDIUM:466|SOFT:119,False,
+9,11326,2026,2026-07-05,United Kingdom,Silverstone,Silverstone,Race,52,1114,721,64.7,22,51,29.584,MEDIUM:411|HARD:339|SOFT:14,False,13 vueltas neutralizadas
+10,11334,2026,2026-07-19,Belgium,Spa-Francorchamps,Spa-Francorchamps,Race,45,875,577,65.9,22,28,24.736,HARD:451|MEDIUM:120|SOFT:29,False,12 vueltas neutralizadas
+11,11342,2026,2026-07-26,Hungary,Hungaroring,Budapest,Race,70,1432,1037,72.4,22,45,22.015,HARD:543|MEDIUM:340|SOFT:274,False,
+12,11353,2026,2026-08-23,Netherlands,Zandvoort,Zandvoort,Race,72,1372,902,65.7,22,65,18.6,HARD:547|SOFT:290|MEDIUM:179,True,"lluvia, 14 vueltas neutralizadas"
+13,11361,2026,2026-09-06,Italy,Monza,Monza,Race,53,1055,402,38.1,22,30,1841.9,MEDIUM:205|HARD:199|SOFT:24,False,"cobertura baja, 30 vueltas neutralizadas"
+14,11369,2026,2026-09-13,Spain,Madring,Madrid,Race,57,1109,756,68.2,22,25,31.483,HARD:718|MEDIUM:130|SOFT:62,False,
+15,11377,2026,2026-09-26,Azerbaijan,Baku,Baku,Race,51,983,602,61.2,22,36,20.603,MEDIUM:334|SOFT:310,False,18 vueltas neutralizadas
+16,11731,2026,2026-10-04,Bahrain,Kuala Lumpur,Kuala Lumpur,Race,55,1145,542,47.3,22,73,28.277,SOFT:333|HARD:114|MEDIUM:98,True,"cobertura baja, lluvia, 24 vueltas neutralizadas"
+17,11388,2026,2026-10-11,Singapore,Singapore,Marina Bay,Race,62,1240,880,71.0,22,25,24.372,SOFT:554|MEDIUM:456,False,
+18,11396,2026,2026-10-25,United States,Austin,Austin,Race,56,1166,821,70.4,22,32,24.227,HARD:403|SOFT:327|MEDIUM:143,False,11 vueltas neutralizadas
+19,11404,2026,2026-11-01,Mexico,Mexico City,Mexico City,Race,71,1369,771,56.3,22,67,27.943,SOFT:560|MEDIUM:255|UNKNOWN:1,False,"cobertura baja, 27 vueltas neutralizadas"
+20,11412,2026,2026-11-08,Brazil,Interlagos,São Paulo,Race,71,1437,881,61.3,22,58,24.46,SOFT:716,True,"cobertura baja, lluvia"
+21,11420,2026,2026-11-22,United States,Las Vegas,Las Vegas,Race,50,989,629,63.6,22,23,22.599,SOFT:413|MEDIUM:279,False,15 vueltas neutralizadas
+22,11428,2026,2026-11-29,Qatar,Lusail,Lusail,Race,58,1135,892,78.6,22,41,28.645,HARD:634|MEDIUM:341,False,
+23,11436,2026,2026-12-06,United Arab Emirates,Yas Marina Circuit,Yas Marina,Race,58,1157,917,79.3,22,36,22.007,SOFT:572|MEDIUM:378|HARD:18,False,

@@ -1,0 +1,209 @@
+{
+ "amortizacion": {
+  "a_pista_libre": 15.6,
+  "en_trafico": 17.4,
+  "vueltas": 16.0
+ },
+ "bajo_neutralizacion": 331,
+ "costo_mediano": 22.85,
+ "costo_mediano_bajo_neutralizacion": 21.96,
+ "diferencia_con_lane_duration": -0.13,
+ "en_carrera_normal": 1497,
+ "medibles": 1828,
+ "motivos_no_calculable": {
+  "sin_referencia_antes": 44,
+  "sin_referencia_despues": 69,
+  "sin_ritmo_de_campo": 618,
+  "sin_tiempo_en_la_vuelta_de_entrada": 23,
+  "sin_tiempo_en_la_vuelta_de_salida": 4
+ },
+ "paradas": 2586,
+ "perfil": {
+  "calentamiento": {
+   "maximo_seg": 34.21,
+   "mediana_seg": -0.11,
+   "minimo_seg": -29.84,
+   "p25_seg": -0.5,
+   "p75_seg": 0.33,
+   "paradas": 1497,
+   "promedio_seg": 0.1
+  },
+  "entrada": {
+   "maximo_seg": 106.5,
+   "mediana_seg": 3.98,
+   "minimo_seg": -6.44,
+   "p25_seg": 2.72,
+   "p75_seg": 5.29,
+   "paradas": 1497,
+   "promedio_seg": 5.67
+  },
+  "salida": {
+   "maximo_seg": 778.21,
+   "mediana_seg": 19.14,
+   "minimo_seg": -8.48,
+   "p25_seg": 16.97,
+   "p75_seg": 21.21,
+   "paradas": 1497,
+   "promedio_seg": 19.18
+  }
+ },
+ "por_circuito": [
+  {
+   "circuito": "Spa-Francorchamps",
+   "mediana": 19.14,
+   "paradas": 52
+  },
+  {
+   "circuito": "Miami",
+   "mediana": 19.95,
+   "paradas": 36
+  },
+  {
+   "circuito": "Monte Carlo",
+   "mediana": 21.04,
+   "paradas": 59
+  },
+  {
+   "circuito": "Silverstone",
+   "mediana": 21.16,
+   "paradas": 39
+  },
+  {
+   "circuito": "Jeddah",
+   "mediana": 21.18,
+   "paradas": 21
+  },
+  {
+   "circuito": "Zandvoort",
+   "mediana": 21.29,
+   "paradas": 72
+  },
+  {
+   "circuito": "Spielberg",
+   "mediana": 21.37,
+   "paradas": 107
+  },
+  {
+   "circuito": "Hungaroring",
+   "mediana": 21.54,
+   "paradas": 112
+  },
+  {
+   "circuito": "Austin",
+   "mediana": 21.61,
+   "paradas": 72
+  },
+  {
+   "circuito": "Melbourne",
+   "mediana": 21.62,
+   "paradas": 46
+  },
+  {
+   "circuito": "Baku",
+   "mediana": 21.66,
+   "paradas": 36
+  },
+  {
+   "circuito": "Las Vegas",
+   "mediana": 22.57,
+   "paradas": 52
+  },
+  {
+   "circuito": "Suzuka",
+   "mediana": 22.98,
+   "paradas": 63
+  },
+  {
+   "circuito": "Catalunya",
+   "mediana": 23.12,
+   "paradas": 123
+  },
+  {
+   "circuito": "Yas Marina Circuit",
+   "mediana": 23.24,
+   "paradas": 81
+  },
+  {
+   "circuito": "Shanghai",
+   "mediana": 23.28,
+   "paradas": 50
+  },
+  {
+   "circuito": "Mexico City",
+   "mediana": 23.36,
+   "paradas": 62
+  },
+  {
+   "circuito": "Montreal",
+   "mediana": 23.41,
+   "paradas": 60
+  },
+  {
+   "circuito": "Sakhir",
+   "mediana": 23.99,
+   "paradas": 69
+  },
+  {
+   "circuito": "Interlagos",
+   "mediana": 24.32,
+   "paradas": 56
+  },
+  {
+   "circuito": "Singapore",
+   "mediana": 25.43,
+   "paradas": 66
+  },
+  {
+   "circuito": "Monza",
+   "mediana": 25.67,
+   "paradas": 47
+  },
+  {
+   "circuito": "Madring",
+   "mediana": 27.04,
+   "paradas": 13
+  },
+  {
+   "circuito": "Kuala Lumpur",
+   "mediana": 27.09,
+   "paradas": 25
+  },
+  {
+   "circuito": "Lusail",
+   "mediana": 27.67,
+   "paradas": 43
+  },
+  {
+   "circuito": "Imola",
+   "mediana": 28.22,
+   "paradas": 35
+  }
+ ],
+ "porcentaje_medible": 70.7,
+ "trafico": {
+  "apretado": {
+   "a_pista_libre": {
+    "ganancia_por_vuelta": 1.27,
+    "paradas": 1432
+   },
+   "con_gap_medido": 1493,
+   "en_trafico": {
+    "ganancia_por_vuelta": 1.27,
+    "paradas": 61
+   },
+   "umbral_segundos": 0.5
+  },
+  "normal": {
+   "a_pista_libre": {
+    "ganancia_por_vuelta": 1.29,
+    "paradas": 1208
+   },
+   "con_gap_medido": 1493,
+   "en_trafico": {
+    "ganancia_por_vuelta": 1.2,
+    "paradas": 285
+   },
+   "umbral_segundos": 1.5
+  }
+ }
+}

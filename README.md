@@ -174,9 +174,23 @@ informe es trazable a una llamada concreta.
 El contexto completo —decisiones, trampas verificadas de la API, metodología y hoja de ruta—
 está en [`CLAUDE.md`](CLAUDE.md), que Claude Code lee automáticamente al abrir la carpeta.
 
+### El tablero público
+
+`web/` es un Next.js con export estático que publica estas cifras para que alguien las pueda
+mirar sin clonar nada. **No consulta a OpenF1 ni necesita una llave:** los seis JSON que lee
+los escribe `scripts/exportar_tablero.py` desde los CSV versionados, y
+`scripts/exportar_tablero.py --verificar` falla si alguno dejó de coincidir con ellos, así que
+el sitio no puede ir por delante de los datos. El texto del sitio está **en inglés** a
+propósito; el repo sigue en español.
+
+```bash
+uv run python scripts/exportar_tablero.py      # regenera los JSON desde los CSV
+cd web && npm install && npm run build         # genera web/out, estático
+```
+
 ### Qué revisa la CI
 
-`uv run pytest`: **161 pruebas en 2 s, ninguna toca la red** (un arreglo de pytest revienta
+`uv run pytest`: **173 pruebas en 2 s, ninguna toca la red** (un arreglo de pytest revienta
 cualquier intento de salir a OpenF1, cuyo tope real son 24 peticiones por minuto).
 
 | Suite | Qué protege |
@@ -186,6 +200,7 @@ cualquier intento de salir a OpenF1, cuyo tope real son 24 peticiones por minuto
 | `test_contrato_csv.py` | Los CSV versionados contra las listas de columnas del código, y que cada fila cuadre consigo misma |
 | `test_cifras_documentadas.py` | Cada cifra de este README, de `CLAUDE.md` y del plan, recalculada desde los CSV |
 | `test_herramientas.py` | Que ninguna descripción de herramienta —que es prompt— cite una columna que no existe, y que toda herramienta definida esté registrada en el servidor |
+| `test_tablero.py` | Que lo que publica el sitio sea lo que sale de los CSV: reexporta los seis JSON y exige que no cambie nada, y fija a mano las cifras que el tablero afirma |
 | `test_validacion.py` | Que dejar una carrera afuera la deje afuera de verdad, y que restar sus estadísticos suficientes dé exactamente lo mismo que reajustar el modelo entero |
 
 Más `ruff` con reglas de error y un trabajo que rechaza un `.env` versionado, una llave de API, un

@@ -157,3 +157,36 @@ def test_volver_a_aplicar_el_filtro_sobre_el_csv_no_cambia_nada() -> None:
         distintas = [f for v in por_carrera.values() for f in v
                      if f["motivo_exclusion"] != f["esperado"]]
         assert not distintas, f"{nombre}: {len(distintas)} vueltas cambiarían al refiltrar otra vez"
+
+
+def test_el_indice_de_carreras_cuenta_las_mismas_limpias_que_las_vueltas() -> None:
+    """Las dos mitades del mismo dato tienen que decir lo mismo, carrera por carrera.
+
+    El refiltrado de la etapa 8b reescribió los CSV de vueltas y se olvidó del índice: quedaron
+    68 de 71 carreras donde el índice decía una cuenta de limpias y las vueltas decían otra —el
+    índice afirmaba 73,0 % donde las vueltas daban 68,7 %—. Ninguna prueba lo vio porque ninguna
+    comparaba los dos archivos. Esta lo hace.
+    """
+    for year in (2024, 2025, 2026):
+        _, vueltas = leer_csv(f"f1_temporada_{year}_Race_vueltas.csv")
+        _, indice = leer_csv(f"f1_temporada_{year}_Race_carreras.csv")
+        limpias: dict[str, int] = {}
+        totales: dict[str, int] = {}
+        for v in vueltas:
+            clave = v["session_key"]
+            totales[clave] = totales.get(clave, 0) + 1
+            if v["limpia"].strip().lower() == "true":
+                limpias[clave] = limpias.get(clave, 0) + 1
+        for fila in indice:
+            clave = fila["session_key"]
+            esperadas = limpias.get(clave, 0)
+            assert int(fila["vueltas_limpias"]) == esperadas, (
+                f"{year} {fila['circuito']}: el índice dice {fila['vueltas_limpias']} limpias y "
+                f"las vueltas dicen {esperadas}"
+            )
+            if totales.get(clave):
+                esperado_pct = round(100 * esperadas / totales[clave], 1)
+                assert abs(float(fila["porcentaje_limpias"]) - esperado_pct) < 0.05, (
+                    f"{year} {fila['circuito']}: porcentaje {fila['porcentaje_limpias']} contra "
+                    f"{esperado_pct}"
+                )
