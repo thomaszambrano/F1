@@ -456,7 +456,7 @@ refiltrado sobre un CSV ya filtrado no cambia nada: es idempotente, y hay prueba
 
 ## La CI: qué filtra y qué no (14 dic 2026)
 
-`.github/workflows/ci.yml`, tres trabajos, y **161 pruebas que corren en 2 s sin tocar la red**.
+`.github/workflows/ci.yml`, tres trabajos, y **173 pruebas que corren en 2 s sin tocar la red**.
 
 | Trabajo | Qué revisa |
 |---|---|
@@ -489,6 +489,13 @@ Las pruebas están divididas por lo que protegen, no por archivo:
   columnas, en el esquema de la herramienta o en un vocabulario declarado a mano. Desde la
   etapa 8 la lista de herramientas se saca del módulo y no a mano: antes la prueba de registro
   comparaba una lista escrita a mano consigo misma, así que una herramienta sin registrar pasaba.
+- **`test_tablero.py`** — que lo publicado en el sitio sea lo que sale de los CSV. Reexporta
+  los seis JSON y exige que no cambie ni un byte, y además fija a mano las cifras que el tablero
+  afirma: la cobertura, el costo de parada, el resultado incómodo de la validación, la
+  confirmación del filtro contra 2026 y que la degradación neta del tablero sea **exactamente**
+  la pendiente de calendario de la etapa 8. Una de ellas no mira números sino honestidad: que la
+  página no venda el contraste de tráfico como efecto causal, porque al apretar el umbral a 0,5 s
+  las dos ganancias se igualan.
 - **`test_validacion.py`** — que dejar una carrera afuera la deje afuera de verdad. Lo que más
   importa ahí es que restar los estadísticos suficientes de una carrera dé **exactamente** lo
   mismo que reajustar el modelo entero sin ella: se comprueba contra `_efectos_fijos` con
@@ -507,6 +514,62 @@ metodología detrás sea la adecuada. Eso sigue siendo trabajo de leer el result
 **E501 queda fuera a propósito.** Las líneas largas de este repo son descripciones de
 herramientas, y una descripción es prompt: partirla en tres no la mejora y sí estorba al leerla
 como la lee el modelo.
+
+## El tablero público (15 dic 2026, etapa 9)
+
+**El sitio es estático de verdad: una visita no le cuesta un request a OpenF1 ni necesita una
+llave.** `scripts/exportar_tablero.py` lee los CSV versionados y escribe seis JSON en
+`web/public/data/`; `web/` es un Next.js 16.5 con `output: "export"` que los importa en tiempo de
+compilación. Sin backend, sin Redis, sin API: lo que se despliega son archivos.
+
+| JSON | Qué lleva |
+|---|---|
+| `temporadas.json` | Las 71 carreras con vueltas, usables, paradas, lluvia y vueltas neutralizadas, más los motivos de exclusión |
+| `degradacion.json` | La curva de delta contra edad por compuesto, la pendiente neta por año y la recta ajustada |
+| `validacion.json` | Las 165 filas de la validación dejando una carrera afuera, los cuatro modelos y el reparto de ganadores |
+| `paradas.json` | Costo neto por circuito, perfil de la parada, el contraste de tráfico y su falsación |
+| `filtro.json` | Los tres conjuntos de la etapa 8b: elección, confirmación y las tres temporadas |
+| `stint.json` | Un stint real (Zandvoort 2024, auto 27, 52 vueltas) para el explorador del sitio |
+
+**El exportador no es una segunda implementación: usa las mismas funciones de `datos_f1.py`.** La
+primera versión sí fue una segunda implementación y por eso se cayó. Calculaba la pendiente con un
+**intercepto por piloto** en vez de **por stint** y daba HARD −0,0094, MEDIUM −0,0032, SOFT
+−0,0076: cifras parecidas a las publicadas, de otro estimador. Con intercepto por piloto, vueltas
+de stints distintos del mismo piloto entran en la misma comparación, y entre stints el tanque más
+liviano y la pista engomada empujan los tiempos hacia abajo mientras la edad del neumático vuelve
+a arrancar de cero. Reescrito sobre `_suficientes` y `_pendiente_de` reproduce exacto **HARD
+−0,0099, MEDIUM −0,0011, SOFT −0,0041 s/vuelta**, que es la prueba de que es la misma cuenta y no
+una parecida.
+
+Tres errores más que encontró la revisión, y que valen por lo que enseñan:
+
+- **El contraste de tráfico publicado no era el documentado.** La primera versión usaba
+  `gap_antes_de_entrar` con umbral de 2,0 s sobre el costo neto. El contraste real usa
+  `gap_en_la_salida` —que es lo que define `salio_en_trafico`, < 1,5 s— sobre
+  `ganancia_por_vuelta_tras_parar`. El sitio publica el contraste **y su falsación**: a 1,5 s son
+  1,20 contra 1,29 s/vuelta, a 0,5 s son 1,27 contra 1,27 y el efecto desaparece.
+- **Dos cosas distintas con el mismo nombre.** En la validación, `circuito` es el nombre del
+  circuito y `circuito` es también uno de los cuatro modelos. En el mismo diccionario, el error
+  del modelo le pisó el nombre a la carrera y la tabla del sitio se quedó sin circuitos. Los
+  errores de modelo van con prefijo `error_` para que no se vuelva a chocar.
+- **La columna `nota` del CSV índice quedó vieja.** Dice «cobertura baja» para carreras que hoy
+  pasan del 60 % de vueltas usables, porque se escribió al bajar los datos y el filtro de ritmo
+  cambió después (etapa 8b). El tablero **no la publica**: recuenta las vueltas neutralizadas
+  desde las vueltas, que es lo que ya promete. Así se puede decir por qué Suzuka 2024, Monte
+  Carlo 2024 y Spa 2025 aparecen con 0 vueltas usables: casi toda la carrera corrió neutralizada.
+
+`uv run python scripts/exportar_tablero.py --verificar` no escribe nada y falla si algún JSON
+publicado dejó de coincidir con los CSV. Es lo que hace que el sitio no pueda ir por delante de
+los datos.
+
+**El sitio público va en inglés; el repo sigue en español.** Es una decisión, no un descuido: lo
+va a abrir alguien que no habla español. Lo que esto obliga es que ningún texto del JSON se
+imprima tal cual: los títulos de los tres conjuntos del filtro se traducen en el cliente por la
+clave estable de cada conjunto (`nombre`), no por el texto.
+
+Lo que el tablero **no** hace, y es a propósito: no corre el agente, no pide nada a OpenF1 y no
+guarda nada de quien lo visita. Lo que muestra de una corrida real son los dos informes de
+auditoría que ya están en `salidas/`.
 
 ## Cómo correr
 
@@ -608,7 +671,7 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
 - Cuando cambien los números o las decisiones, **actualizar este archivo**: es el contexto de
   la próxima sesión.
 
-- **Antes de dar algo por terminado, `uv run pytest`.** Son 161 pruebas en 2 s y ninguna toca la red. Si cambias una cifra de un documento, la prueba que la recalcula desde el CSV te dice si el dato la respalda.
+- **Antes de dar algo por terminado, `uv run pytest`.** Son 173 pruebas en 2 s y ninguna toca la red. Si cambias una cifra de un documento, la prueba que la recalcula desde el CSV te dice si el dato la respalda.
 
 ## Historial
 
@@ -657,6 +720,11 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
   que vigila secretos y puertos publicados. Montándola aparecieron dos defectos reales: una
   amortización de **−67,1 vueltas** (costo neto negativo dividido por ganancia positiva, ahora 0)
   y un cierre que no ataba la variable del bucle en `costo_neto_de_parada`.
+- **15 dic 2026** — Etapa 9: el tablero público. `scripts/exportar_tablero.py` y
+  `tests/test_tablero.py` (11 pruebas, la suite pasa de 162 a 173), y `web/`, un Next.js con
+  export estático que no le cuesta un request a OpenF1. Lo que más enseñó fue un error que no se
+  veía: el exportador calculaba la pendiente con intercepto por piloto en vez de por stint y daba
+  cifras **parecidas** a las publicadas. Parecidas es peor que distintas, porque no se nota.
 - **14 dic 2026** — Etapa 8b: sale el filtro del 107 % del mejor propio y entra la **mediana del
   propio stint + 1 %**. El umbral se eligió midiendo **solo 2024-2025** con concordancia entre dos
   mitades al azar de la parrilla, y se confirmó **una sola vez** contra 2026 (HARD, 15 de 16,

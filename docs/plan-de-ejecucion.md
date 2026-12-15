@@ -35,8 +35,9 @@ Este plan ordena las dos cosas en un solo camino y dice qué bloquea a qué.
 | Costo neto de parada | **Existe (etapa 7): 1.497 paradas medidas en 71 carreras; 22,85 s de mediana, por circuito de 19,1 a 28,2 s** |
 | Contexto de tráfico | **Existe (etapa 7): gap al carro de adelante en la vuelta previa, la de salida y la de calentamiento, opcional porque cuesta 25.000 filas por carrera** |
 | Validación entre carreras | **Existe (14 dic 2026): 68 carreras dejadas afuera una por una en `validar_por_carreras`** |
+| Tablero público | **Existe (etapa 9): `web/`, Next.js con export estático; los JSON salen de los CSV y una visita no le cuesta un request a OpenF1** |
 | Set de evaluación del agente | No existe |
-| Integración continua | **Existe (14 dic 2026): 161 pruebas, `ruff` y vigilancia de secretos en `.github/workflows/ci.yml`** |
+| Integración continua | **Existe (14 dic 2026): 173 pruebas, `ruff` y vigilancia de secretos en `.github/workflows/ci.yml`** |
 | Servidor propio para el agente (etapa 0) | **Medido el 12 dic 2026: no alcanza.** Prefill a 34 tok/s en `E5.Flex` de 1 OCPU; el umbral pedía 20k tokens en 60 s y dio 597 s. La misión completa se va a Modal |
 | Fases 2 a 5 | Nada escrito |
 
@@ -676,8 +677,8 @@ del subgrupo que salió a pista libre y no la del total, la diferencia con `lane
 lectura atenta sin que nada las atajara. Un repo que publica números necesita que algo los
 recalcule solo.
 
-Tres trabajos en `.github/workflows/ci.yml` y 161 pruebas que corren en 2 s (eran 114 al montarla,
-la etapa 8 agregó 33):
+Tres trabajos en `.github/workflows/ci.yml` y 173 pruebas que corren en 2 s (eran 114 al montarla,
+la etapa 8 agregó 33 y la 9 otras 11):
 
 | Trabajo | Qué revisa |
 |---|---|
@@ -947,7 +948,51 @@ viejos en vez de borrados**, porque borrarlos escondería que existieron.
 
 ---
 
-## Etapa 9 — Desplegar el agente en IBM Code Engine
+## Etapa 9 — El tablero público ✅ TERMINADA (15 dic 2026)
+
+**Rama:** `etapa-9-tablero-publico`. **Objetivo:** que alguien pueda ver y probar el proyecto sin
+clonarlo, sin llaves y sin que cada visita cueste plata.
+
+**La decisión que lo define:** el sitio es estático. `scripts/exportar_tablero.py` lee los CSV
+versionados y escribe seis JSON en `web/public/data/`; `web/` es un Next.js 16.5 con
+`output: "export"` que los importa al compilar. No hay backend, no hay Redis, no hay API: lo que
+se despliega son archivos. Eso cierra de una vez tres riesgos que no había que administrar
+—la cuota de OpenF1, una llave en un proveedor de hosting y el costo por visita— en vez de
+mitigarlos.
+
+El sitio publica, en este orden: el resultado incómodo primero (el promedio del calendario no le
+gana a suponer que el neumático no se degrada), la cobertura con su cuenta honesta de lo que se
+botó, la curva por compuesto con un explorador de un stint real, el costo de parada con su
+calculadora de amortización, la evidencia del filtro de la etapa 8b y cómo está hecho el agente.
+**Va en inglés** a propósito, porque lo va a abrir alguien que no habla español; el repo sigue
+en español.
+
+### Lo que encontró construirlo
+
+| Defecto | Por qué importa |
+|---|---|
+| El exportador calculaba la pendiente con **intercepto por piloto** y no por stint | Daba HARD −0,0094, MEDIUM −0,0032, SOFT −0,0076: cifras **parecidas** a las publicadas, de otro estimador. Parecidas es peor que distintas, porque no se nota. Reescrito sobre `_suficientes` y `_pendiente_de` reproduce exacto −0,0099 / −0,0011 / −0,0041 |
+| El contraste de tráfico publicado no era el documentado | Usaba `gap_antes_de_entrar` a 2,0 s sobre el costo neto; el real usa `gap_en_la_salida` < 1,5 s sobre la ganancia por vuelta. El sitio publica el contraste **y su falsación**: a 0,5 s las dos ganancias se igualan en 1,27 |
+| `circuito` era a la vez el nombre del circuito y uno de los cuatro modelos | En el mismo diccionario el error del modelo le pisó el nombre a la carrera y la tabla se quedó sin circuitos. Los errores van con prefijo `error_` |
+| La columna `nota` del CSV índice quedó vieja | Dice «cobertura baja» para carreras que hoy pasan del 60 %: se escribió al bajar los datos, antes del filtro de la etapa 8b. El tablero no la publica; recuenta las vueltas neutralizadas desde las vueltas |
+| Next.js 15.5.4 traía unos 37 avisos de seguridad | Subido a 16.5.1: `npm audit` queda en 0 |
+
+### Qué lo sostiene
+
+`tests/test_tablero.py`, 11 pruebas; la suite pasa de 162 a **173**. Reexporta los seis JSON y
+exige que no cambie ni un byte, fija a mano las cifras que el tablero afirma, y una de ellas no
+mira números sino honestidad: que la página no venda el contraste de tráfico como efecto causal.
+`uv run python scripts/exportar_tablero.py --verificar` no escribe nada y falla si algún JSON
+publicado dejó de coincidir con los CSV, que es lo que impide que el sitio vaya por delante de
+los datos.
+
+---
+
+## Etapa 9 del plan original — Desplegar el agente en IBM Code Engine (sin empezar)
+
+**Ojo con la numeración:** esta etapa se planeó como la 9 y sigue sin empezar; la rama
+`etapa-9-tablero-publico` se llevó el número. Depende de las etapas 3 o 4, que están canceladas
+o pendientes, así que no es lo siguiente a hacer.
 
 **Depende de:** las etapas 3 o 4.
 
