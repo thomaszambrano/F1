@@ -1,0 +1,218 @@
+{
+ "circuito": "Zandvoort",
+ "compuesto": "HARD",
+ "error": 0.0025,
+ "pendiente": -0.0065,
+ "piloto": 27,
+ "vueltas": [
+  {
+   "edad": 1,
+   "tiempo": 75.932
+  },
+  {
+   "edad": 2,
+   "tiempo": 76.203
+  },
+  {
+   "edad": 3,
+   "tiempo": 76.066
+  },
+  {
+   "edad": 4,
+   "tiempo": 75.867
+  },
+  {
+   "edad": 5,
+   "tiempo": 75.953
+  },
+  {
+   "edad": 6,
+   "tiempo": 76.281
+  },
+  {
+   "edad": 8,
+   "tiempo": 76.658
+  },
+  {
+   "edad": 9,
+   "tiempo": 76.652
+  },
+  {
+   "edad": 10,
+   "tiempo": 76.387
+  },
+  {
+   "edad": 11,
+   "tiempo": 76.734
+  },
+  {
+   "edad": 12,
+   "tiempo": 76.173
+  },
+  {
+   "edad": 13,
+   "tiempo": 76.849
+  },
+  {
+   "edad": 15,
+   "tiempo": 76.739
+  },
+  {
+   "edad": 16,
+   "tiempo": 76.315
+  },
+  {
+   "edad": 17,
+   "tiempo": 76.548
+  },
+  {
+   "edad": 18,
+   "tiempo": 76.593
+  },
+  {
+   "edad": 19,
+   "tiempo": 76.616
+  },
+  {
+   "edad": 20,
+   "tiempo": 76.313
+  },
+  {
+   "edad": 21,
+   "tiempo": 76.638
+  },
+  {
+   "edad": 22,
+   "tiempo": 76.072
+  },
+  {
+   "edad": 23,
+   "tiempo": 76.73
+  },
+  {
+   "edad": 24,
+   "tiempo": 76.284
+  },
+  {
+   "edad": 25,
+   "tiempo": 76.321
+  },
+  {
+   "edad": 26,
+   "tiempo": 76.462
+  },
+  {
+   "edad": 27,
+   "tiempo": 76.448
+  },
+  {
+   "edad": 28,
+   "tiempo": 75.896
+  },
+  {
+   "edad": 29,
+   "tiempo": 76.182
+  },
+  {
+   "edad": 30,
+   "tiempo": 75.983
+  },
+  {
+   "edad": 31,
+   "tiempo": 75.846
+  },
+  {
+   "edad": 32,
+   "tiempo": 75.83
+  },
+  {
+   "edad": 33,
+   "tiempo": 75.938
+  },
+  {
+   "edad": 34,
+   "tiempo": 76.053
+  },
+  {
+   "edad": 35,
+   "tiempo": 75.805
+  },
+  {
+   "edad": 36,
+   "tiempo": 75.705
+  },
+  {
+   "edad": 37,
+   "tiempo": 75.856
+  },
+  {
+   "edad": 38,
+   "tiempo": 75.733
+  },
+  {
+   "edad": 39,
+   "tiempo": 76.179
+  },
+  {
+   "edad": 40,
+   "tiempo": 76.449
+  },
+  {
+   "edad": 41,
+   "tiempo": 76.464
+  },
+  {
+   "edad": 42,
+   "tiempo": 76.261
+  },
+  {
+   "edad": 43,
+   "tiempo": 76.107
+  },
+  {
+   "edad": 44,
+   "tiempo": 75.657
+  },
+  {
+   "edad": 46,
+   "tiempo": 76.441
+  },
+  {
+   "edad": 47,
+   "tiempo": 76.295
+  },
+  {
+   "edad": 49,
+   "tiempo": 76.32
+  },
+  {
+   "edad": 50,
+   "tiempo": 76.254
+  },
+  {
+   "edad": 51,
+   "tiempo": 76.114
+  },
+  {
+   "edad": 52,
+   "tiempo": 75.918
+  },
+  {
+   "edad": 53,
+   "tiempo": 76.03
+  },
+  {
+   "edad": 54,
+   "tiempo": 75.881
+  },
+  {
+   "edad": 55,
+   "tiempo": 75.91
+  },
+  {
+   "edad": 56,
+   "tiempo": 76.222
+  }
+ ],
+ "year": 2024
+}
