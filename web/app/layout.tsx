@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://f1-pit-wall.vercel.app"),
+  metadataBase: new URL("https://f1-pit-wall-six.vercel.app"),
   title: "F1 Pit Wall — measuring tyre degradation from public data",
   description:
     "An autonomous agent turns the OpenF1 API into measured tyre-degradation baselines: " +
