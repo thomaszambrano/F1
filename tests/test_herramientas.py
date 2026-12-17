@@ -1,17 +1,26 @@
-"""Las herramientas como contrato con el modelo: nombres, esquemas y descripciones.
+"""Herramientas y misiones como contrato con el modelo: nombres, esquemas y prompt.
 
 La descripción de una herramienta ES prompt. Si cita una columna que el CSV no tiene, el agente
 la va a buscar, no la va a encontrar, y va a improvisar. Por eso aquí se comprueba que cada
 nombre con pinta de columna que aparece en una descripción exista de verdad en alguna lista de
 columnas, en algún esquema o en el vocabulario declarado de OpenF1.
+
+Los `mision_*.md` son prompt por la misma razón y se les aplica el mismo filtro. Ahí el daño
+es peor: una descripción equivocada hace que el agente improvise, pero una misión que le
+ORDENA llamar una herramienta con un parámetro que no existe lo manda derecho a un error.
+Pasó de verdad —la misión pedía `umbral_ritmo=1.10` tres días después de que la etapa 8b lo
+reemplazara por `exceso_de_ritmo`— y no lo cazó ninguna prueba, porque el nombre venía
+pegado a su valor y el patrón de siempre no lo reconocía.
 """
 
 from __future__ import annotations
 
 import inspect
 import re
+from pathlib import Path
 
 import pytest
+from conftest import RAIZ
 
 import datos_f1
 from datos_f1 import (
@@ -58,7 +67,7 @@ VOCABULARIO = {
     "circuit_short_name", "date_end", "is_cancelled", "full_name", "name_acronym", "team_name",
     "gap_to_leader", "race_control", "air_temperature", "track_temperature", "segments_sector_1",
     # parámetros de las herramientas
-    "umbral_ritmo", "umbral_neutralizacion", "marcar_trafico", "nombre_archivo", "session_keys",
+    "umbral_neutralizacion", "marcar_trafico", "nombre_archivo", "session_keys",
     "min_vueltas", "solo_compuesto", "incluir_crudo", "max_filas", "min_vueltas_carrera",
     "detalle_por_carrera", "max_carreras",
     # claves y modelos de la validación (etapa 8)
@@ -72,7 +81,7 @@ VOCABULARIO = {
     "intervalo_95", "vueltas_limpias", "identificable_sola", "degradacion_pura_impuesta",
     "degradacion_pura_local", "error_pura_impuesta", "error_pura_local", "combustible_local",
     "acople_restantes_por_edad", "pilotos_con_dos_stints", "error_neta", "vueltas_restantes",
-    "edad_neumatico", "ritmo_atipico", "motivo_exclusion", "motivo_no_calculable",
+    "edad_neumatico", "motivo_exclusion", "motivo_no_calculable",
     "sin_ritmo_de_campo", "campo_en_neutralizacion", "propia_en_stint",
     "sin_referencia_antes", "sin_referencia_despues",
     "perfil_de_vueltas", "contra_lane_duration", "no_calculables", "advertencias",
@@ -137,6 +146,49 @@ def test_la_descripcion_no_cita_columnas_que_no_existen(herramienta: object) -> 
         f"{herramienta.name} cita nombres que no existen en ninguna lista de columnas ni en el "
         f"vocabulario declarado: {desconocidos}. O está mal escrito, o hay que agregarlo a "
         "VOCABULARIO en esta prueba a sabiendas."
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Las misiones también son prompt
+# --------------------------------------------------------------------------- #
+
+MISIONES = sorted(RAIZ.glob("mision_*.md"))
+
+# Igual que CANDIDATO, pero deja pasar el valor pegado: una misión escribe
+# `exceso_de_ritmo=0.04` y el nombre del parámetro es justo lo que hay que verificar. Sin esta
+# variante, `umbral_ritmo=1.10` no coincidía con nada y el defecto sobrevivió a toda la suite.
+CANDIDATO_CON_VALOR = re.compile(r"`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?:=[^`]*)?`")
+
+PARAMETROS_DE_HERRAMIENTAS = {
+    parametro for h in HERRAMIENTAS for parametro in h.input_schema["properties"]
+}
+
+
+def test_hay_al_menos_una_mision() -> None:
+    assert MISIONES, "sin misiones no hay nada que correr: `uv run agente.py` necesita una"
+
+
+@pytest.mark.parametrize("mision", MISIONES, ids=lambda m: m.name)
+def test_la_mision_no_cita_parametros_ni_columnas_que_no_existen(mision: Path) -> None:
+    """Una misión que pide un parámetro muerto no confunde al agente: lo revienta."""
+    citados = set(CANDIDATO_CON_VALOR.findall(mision.read_text(encoding="utf-8")))
+    desconocidos = sorted(citados - TODAS_LAS_COLUMNAS - VOCABULARIO - PARAMETROS_DE_HERRAMIENTAS)
+    assert not desconocidos, (
+        f"{mision.name} cita nombres que no existen en ninguna columna, parámetro de herramienta "
+        f"ni en el vocabulario declarado: {desconocidos}. Si una herramienta se renombró, la "
+        "misión se quedó atrás y el agente va a recibir un error al seguirla."
+    )
+
+
+@pytest.mark.parametrize("mision", MISIONES, ids=lambda m: m.name)
+def test_la_mision_nombra_herramientas_que_el_servidor_registra(mision: Path) -> None:
+    """Una misión que manda llamar algo que no existe deja al agente improvisando el paso."""
+    citados = set(CANDIDATO_CON_VALOR.findall(mision.read_text(encoding="utf-8")))
+    registradas = {h.name for h in HERRAMIENTAS}
+    assert citados & registradas, (
+        f"{mision.name} no nombra ninguna de las {len(registradas)} herramientas del servidor: "
+        "o los nombres están mal escritos, o la misión quedó sin pasos ejecutables."
     )
 
 

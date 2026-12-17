@@ -11,7 +11,7 @@
 | | |
 |---|---|
 | **71 carreras** de 2024, 2025 y 2026 | **79.801** vueltas leídas · **54.122** utilizables (67,8 %) |
-| **9 herramientas** MCP en proceso | **173 pruebas** en 2 s, ninguna toca la red |
+| **9 herramientas** MCP en proceso | **176 pruebas** en 2 s, ninguna toca la red |
 | **2.586 paradas** medidas | **165** filas de validación dejando una carrera afuera |
 
 Agente autónomo construido con el **Claude Agent SDK para Python** que usa la API pública de
@@ -204,7 +204,7 @@ cd web && npm install && npm run build         # genera web/out, estático
 
 ### Qué revisa la CI
 
-`uv run pytest`: **173 pruebas en 2 s, ninguna toca la red** (un arreglo de pytest revienta
+`uv run pytest`: **176 pruebas en 2 s, ninguna toca la red** (un arreglo de pytest revienta
 cualquier intento de salir a OpenF1, cuyo tope real son 24 peticiones por minuto).
 
 | Suite | Qué protege |
