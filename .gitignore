@@ -4,3 +4,10 @@ __pycache__/
 *.pyc
 .DS_Store
 .pytest_cache/
+.ruff_cache/
+
+# Material personal de divulgación: vive en la carpeta, no en el repo público.
+# Un borrador de post con notas de alcance y de a quién le habla no es parte del proyecto,
+# y quien lo lea en GitHub va a ser justo el público al que está dirigido.
+# Para publicarlo, basta con borrar esta línea.
+docs/post-linkedin.md
