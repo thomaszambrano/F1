@@ -674,9 +674,19 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
 - Cuando cambien los números o las decisiones, **actualizar este archivo**: es el contexto de
   la próxima sesión.
 
+- **Los commits van a nombre del autor humano y de nadie más.** Nada de `Co-Authored-By`
+  apuntando a un modelo, ni en el mensaje del commit ni en la descripción de la PR. El trabajo
+  asistido sigue siendo trabajo del autor; la herramienta no firma.
+- **Licencia MIT** (`LICENSE`), declarada también en `pyproject.toml`. Cubre el código, no los
+  datos: esos son de OpenF1 y los CSV de `salidas/` son derivados suyos.
 - **Antes de dar algo por terminado, `uv run pytest`.** Son 173 pruebas en 2 s y ninguna toca la red. Si cambias una cifra de un documento, la prueba que la recalcula desde el CSV te dice si el dato la respalda.
 
 ## Historial
+
+- **17 dic 2026** — Licencia MIT, README con tablero en vivo y cifras de cabecera, y limpieza de
+  las 10 ramas de etapa ya mergeadas (`origin` quedó con `main` sola). De paso salieron a la luz
+  tres conteos viejos en el README, que decía 8 herramientas cuando son 9 y no listaba
+  `validar_por_carreras`.
 
 - **25 nov 2026** — Se construyó `datos_f1.py` (5 herramientas), se adaptó el agente del
   taller al dominio de F1 y se escribió `mision_degradacion.md`. Primera corrida completa:

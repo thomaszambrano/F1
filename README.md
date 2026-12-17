@@ -1,6 +1,18 @@
 # Agente de datos de F1 — muro de boxes
 
 [![CI](https://github.com/thomaszambrano/F1/actions/workflows/ci.yml/badge.svg)](https://github.com/thomaszambrano/F1/actions/workflows/ci.yml)
+[![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-black.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-black.svg)](pyproject.toml)
+[![Tablero en vivo](https://img.shields.io/badge/tablero-en%20vivo-e10600.svg)](https://f1-pit-wall-six.vercel.app)
+
+> **Tablero público, sin instalar nada: <https://f1-pit-wall-six.vercel.app>**
+> Estático de verdad: no le cuesta una petición a OpenF1 ni necesita una llave.
+
+| | |
+|---|---|
+| **71 carreras** de 2024, 2025 y 2026 | **79.801** vueltas leídas · **54.122** utilizables (67,8 %) |
+| **9 herramientas** MCP en proceso | **173 pruebas** en 2 s, ninguna toca la red |
+| **2.586 paradas** medidas | **165** filas de validación dejando una carrera afuera |
 
 Agente autónomo construido con el **Claude Agent SDK para Python** que usa la API pública de
 [OpenF1](https://openf1.org) para producir dos cosas que un modelo de estrategia necesita
@@ -142,7 +154,7 @@ Para facturar contra una API key, copia `.env.example` a `.env` y pon `ANTHROPIC
 Para probar las herramientas sin gastar tokens de modelo:
 
 ```bash
-uv run datos_f1.py                                        # lista las 8 herramientas
+uv run datos_f1.py                                        # lista las 9 herramientas
 uv run datos_f1.py ver tabla_vueltas                      # esquema de una herramienta
 uv run datos_f1.py buscar_sesiones year=2024 circuito=Monza tipo=Race
 uv run datos_f1.py tabla_vueltas session_key=9515
@@ -156,15 +168,15 @@ Para analizar otra carrera **solo se cambia la línea `CARRERA:`** de `mision_de
 
 | Archivo | Qué contiene |
 |---|---|
-| `datos_f1.py` | Servidor MCP en proceso: 8 herramientas. **Cómo** se consultan los datos y se calcula. |
+| `datos_f1.py` | Servidor MCP en proceso: 9 herramientas. **Cómo** se consultan los datos y se calcula. |
 | `agente.py` | System prompt y bucle del agente. **Cómo** trabaja un analista. |
 | `mision_degradacion.md` | **Qué** se investiga en este caso. |
 | `comun.py` | Utilidades: respuesta MCP, errores, nombres de archivo, modo prueba. |
 | `cache.py` | Caché de OpenF1 en **Redis, solo en RAM**, con respaldo en memoria si Redis no está. |
 
-Las 8 herramientas: `buscar_sesiones`, `consultar_openf1`, `exportar_openf1_csv`,
+Las 9 herramientas: `buscar_sesiones`, `consultar_openf1`, `exportar_openf1_csv`,
 `tabla_vueltas`, `construir_temporada`, `degradacion_por_compuesto`,
-`degradacion_multicarrera`, `costo_neto_de_parada`.
+`degradacion_multicarrera`, `costo_neto_de_parada`, `validar_por_carreras`.
 
 El agente corre **sin Bash y sin ejecutar código**: solo `Read`, `Write`, `Edit` y las
 herramientas MCP. Por eso todo el cálculo (unir 5 endpoints, 7 reglas de exclusión, mínimos
@@ -234,5 +246,15 @@ de evaluación. El plan completo, con sus dependencias, está en
 
 ## Licencia y datos
 
-Datos de [OpenF1](https://openf1.org) (plan gratuito: 2023+, 30 peticiones/minuto). Proyecto
-personal sin relación con la Fórmula 1 ni con la FIA.
+El código de este repositorio se publica bajo la **licencia MIT** (ver [`LICENSE`](LICENSE)):
+se puede usar, copiar, modificar y redistribuir, conservando el aviso de copyright y sin
+garantía de ninguna clase.
+
+Los **datos** no son míos y no los cubre esa licencia: vienen de
+[OpenF1](https://openf1.org), un proyecto comunitario que publica el cronometraje oficial
+(plan gratuito: histórico desde 2023, 3 peticiones por segundo y 30 por minuto). Los CSV
+versionados en [`salidas/`](salidas/) son derivados de esos datos y están aquí para que
+cualquiera pueda recalcular las cifras sin volver a consultar la API.
+
+Proyecto personal, sin relación ni respaldo de la Fórmula 1, la FIA ni ningún equipo.
+«F1» y «Formula 1» son marcas de sus dueños.
