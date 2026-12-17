@@ -37,7 +37,7 @@ Este plan ordena las dos cosas en un solo camino y dice qué bloquea a qué.
 | Validación entre carreras | **Existe (14 dic 2026): 68 carreras dejadas afuera una por una en `validar_por_carreras`** |
 | Tablero público | **Existe (etapa 9): `web/`, Next.js con export estático; los JSON salen de los CSV y una visita no le cuesta un request a OpenF1** |
 | Set de evaluación del agente | No existe |
-| Integración continua | **Existe (14 dic 2026): 173 pruebas, `ruff` y vigilancia de secretos en `.github/workflows/ci.yml`** |
+| Integración continua | **Existe (14 dic 2026): 176 pruebas, `ruff` y vigilancia de secretos en `.github/workflows/ci.yml`** |
 | Servidor propio para el agente (etapa 0) | **Medido el 12 dic 2026: no alcanza.** Prefill a 34 tok/s en `E5.Flex` de 1 OCPU; el umbral pedía 20k tokens en 60 s y dio 597 s. La misión completa se va a Modal |
 | Fases 2 a 5 | Nada escrito |
 
@@ -677,7 +677,7 @@ del subgrupo que salió a pista libre y no la del total, la diferencia con `lane
 lectura atenta sin que nada las atajara. Un repo que publica números necesita que algo los
 recalcule solo.
 
-Tres trabajos en `.github/workflows/ci.yml` y 173 pruebas que corren en 2 s (eran 114 al montarla,
+Tres trabajos en `.github/workflows/ci.yml` y 176 pruebas que corren en 2 s (eran 114 al montarla,
 la etapa 8 agregó 33 y la 9 otras 11):
 
 | Trabajo | Qué revisa |

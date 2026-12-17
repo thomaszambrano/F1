@@ -456,7 +456,7 @@ refiltrado sobre un CSV ya filtrado no cambia nada: es idempotente, y hay prueba
 
 ## La CI: qué filtra y qué no (14 dic 2026)
 
-`.github/workflows/ci.yml`, tres trabajos, y **173 pruebas que corren en 2 s sin tocar la red**.
+`.github/workflows/ci.yml`, tres trabajos, y **176 pruebas que corren en 2 s sin tocar la red**.
 
 | Trabajo | Qué revisa |
 |---|---|
@@ -679,9 +679,23 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
   asistido sigue siendo trabajo del autor; la herramienta no firma.
 - **Licencia MIT** (`LICENSE`), declarada también en `pyproject.toml`. Cubre el código, no los
   datos: esos son de OpenF1 y los CSV de `salidas/` son derivados suyos.
-- **Antes de dar algo por terminado, `uv run pytest`.** Son 173 pruebas en 2 s y ninguna toca la red. Si cambias una cifra de un documento, la prueba que la recalcula desde el CSV te dice si el dato la respalda.
+- **Antes de dar algo por terminado, `uv run pytest`.** Son 176 pruebas en 2 s y ninguna toca la red. Si cambias una cifra de un documento, la prueba que la recalcula desde el CSV te dice si el dato la respalda.
 
 ## Historial
+
+- **17 dic 2026** — `mision_degradacion.md` le ordenaba al agente `tabla_vueltas` con
+  `umbral_ritmo=1.10`, un parámetro que la etapa 8b había eliminado tres días antes al
+  reemplazarlo por `exceso_de_ritmo`. No era una errata de documentación: el agente habría
+  recibido un error al llegar al paso 4. Ahora pide `exceso_de_ritmo=0.04` —cuatro veces más
+  permisivo que el 0,01 por defecto, que es la comparación que el paso quería— y le advierte que
+  no lo llame «umbral del 107 %», porque los informes viejos de `salidas/` todavía usan esa
+  redacción. **Lo que explica por qué sobrevivió:** `test_herramientas.py` ya revisaba que las
+  descripciones de las herramientas no citaran nombres inexistentes, pero (a) no miraba las
+  misiones, y (b) su patrón exigía que el nombre estuviera solo entre comillas invertidas, así que
+  `umbral_ritmo=1.10` no coincidía con nada. Las dos cosas quedaron tapadas: patrón que admite el
+  valor pegado y el mismo filtro aplicado a los `mision_*.md`. De paso salieron dos entradas
+  muertas del vocabulario de esa prueba (`umbral_ritmo` y `ritmo_atipico`), que eran justo lo que
+  habría dejado pasar la referencia vieja. La suite va de 173 a **176**.
 
 - **17 dic 2026** — Licencia MIT, README con tablero en vivo y cifras de cabecera, y limpieza de
   las 10 ramas de etapa ya mergeadas (`origin` quedó con `main` sola). De paso salieron a la luz
