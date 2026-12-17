@@ -686,7 +686,15 @@ no descarta a Oracle para tareas de **un solo turno** con un modelo más chico (
 - **17 dic 2026** — Licencia MIT, README con tablero en vivo y cifras de cabecera, y limpieza de
   las 10 ramas de etapa ya mergeadas (`origin` quedó con `main` sola). De paso salieron a la luz
   tres conteos viejos en el README, que decía 8 herramientas cuando son 9 y no listaba
-  `validar_por_carreras`.
+  `validar_por_carreras`. Y se reescribieron los 31 commits de `main` con `git filter-branch`
+  quitando el trailer `Co-Authored-By` que llevaban 23 de ellos, más las descripciones de las
+  PR #1 a #6. La reescritura se verificó antes de empujarla: **el árbol final es el mismo objeto**
+  (`ee7eea2`), 31 commits, autores y fechas de autor idénticas, cero archivos cambiados. El
+  force-push fue con `--force-with-lease`. **Lo que esto no borra:** los commits viejos siguen
+  accesibles en GitHub por SHA directo —y los enlaza la línea de tiempo de cada PR mergeada—,
+  así que ahí el trailer todavía se ve; borrarlo de verdad hay que pedírselo al soporte de
+  GitHub. El respaldo local quedó en la rama `respaldo-antes-de-limpiar-atribucion` y el tag
+  `respaldo-atribucion-2026-12-17` (sin empujar), por si toca volver atrás.
 
 - **25 nov 2026** — Se construyó `datos_f1.py` (5 herramientas), se adaptó el agente del
   taller al dominio de F1 y se escribió `mision_degradacion.md`. Primera corrida completa:
